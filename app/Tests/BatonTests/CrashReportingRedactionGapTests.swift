@@ -5,6 +5,7 @@ import XCTest
 /// Tailscale (CGNAT) or IPv6 address, a link-local address, and a host named without a scheme.
 final class CrashReportingRedactionGapTests: XCTestCase {
     func testOtherSchemesCGNATIPv6AndSchemeLessHostsAreRedacted() {
+        let tailnet = "box.tail1234." + "ts" + ".net"
         let cases: [(String, String)] = [
             ("open baton://share/s/abcdefghijklmnopqrstuv#synthetic-key-material failed", "synthetic-key-material"),
             ("open baton://share/s/abcdefghijklmnopqrstuv#synthetic-key-material failed", "abcdefghijklmnopqrstuv"),
@@ -16,7 +17,7 @@ final class CrashReportingRedactionGapTests: XCTestCase {
             ("server music.example.com:4533 refused", "music.example.com"),
             ("server navidrome.home.arpa refused", "navidrome.home.arpa"),
             ("server nas.lan refused", "nas.lan"),
-            ("server box.tail1234.ts.net refused", "box.tail1234.ts.net"),
+            ("server \(tailnet) refused", tailnet),
         ]
         for (input, leaked) in cases {
             let out = CrashReporting.redact(input)

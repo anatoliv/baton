@@ -44,6 +44,17 @@ final class BookReplayUnfinishTests: XCTestCase {
         XCTAssertEqual(record?.finished, true)
     }
 
+    func testOrdinaryTerminalUpdatesDoNotLookLikeAnIntentionalReplay() {
+        XCTAssertEqual(play(2, at: 59, seconds: 20), "doc")
+        XCTAssertNil(play(2, at: 60, seconds: 21))
+        XCTAssertGreaterThan(record!.positionAt!, record!.finishedAt!)
+        XCTAssertFalse(BookTransport.usesPlayhead(loadedChapter: 2, isPlaying: false, playhead: 58,
+                                                 record: record, lastChapter: (2, 60)))
+        XCTAssertNil(play(0, at: 20, seconds: 30))
+        XCTAssertTrue(BookTransport.usesPlayhead(loadedChapter: 0, isPlaying: false, playhead: 22,
+                                                record: record, lastChapter: (2, 60)))
+    }
+
     func testReplayingPastTheFirstMinuteUnfinishesAndPlayResumesThere() {
         finish()
         // Play on a finished book starts at chapter 1. Its first minute keeps the mark.

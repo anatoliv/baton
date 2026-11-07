@@ -28,6 +28,11 @@ final class BatonShareActivationRuleTests: XCTestCase {
                       ["net.daringfireball.markdown"], ["public.url"], ["com.adobe.pdf", "public.file-url"]] {
             XCTAssertTrue(rule.evaluate(with: share([types])), "\(types) should offer Baton")
         }
+        // Audio files, for Add Music (specs/add-music.md).
+        for types in [["public.mp3"], ["com.apple.m4a-audio"], ["org.xiph.flac"], ["public.aiff-audio"],
+                      ["com.microsoft.waveform-audio"], ["public.mp3", "public.file-url"]] {
+            XCTAssertTrue(rule.evaluate(with: share([types])), "\(types) should offer Baton")
+        }
         XCTAssertTrue(rule.evaluate(with: share([["public.url"], ["public.plain-text"]])),
                       "a link with its title as text is one page")
         // Every type MobileDocuments.importableTypes accepts is one the rule accepts.
@@ -38,7 +43,8 @@ final class BatonShareActivationRuleTests: XCTestCase {
 
     func testOtherThingsDoNotActivate() throws {
         let rule = try rule()
-        for attachments in [[["public.jpeg"]], [["com.pkware.zip-archive", "public.file-url"]], [["public.file-url"]],
+        for attachments in [[["com.apple.coreaudio-format"]], [["com.apple.mpeg-4-ringtone"]], [["org.3gpp.adaptive-multi-rate-audio"]],
+                            [["public.jpeg"]], [["com.pkware.zip-archive", "public.file-url"]], [["public.file-url"]],
                             [["com.adobe.pdf"], ["com.adobe.pdf"]], [["public.url"], ["public.url"]], []] {
             XCTAssertFalse(rule.evaluate(with: share(attachments)), "\(attachments) should not offer Baton")
         }

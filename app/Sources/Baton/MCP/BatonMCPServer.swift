@@ -54,6 +54,9 @@ final class BatonMCPServer {
     /// carry a known id or get 404. Capped as a backstop against a client that never DELETEs.
     @ObservationIgnored private var activeSessions: Set<String> = []
     static let maxActiveSessions = 64
+    /// The client each session declared in `initialize`'s `clientInfo`, so a `speak_summary`
+    /// call can be traced to the agent that made it. Dies with the session.
+    @ObservationIgnored private var sessionClients: [String: String] = [:]
     /// Polls the player for state changes to emit `resources/updated` notifications.
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     /// Last-seen state signatures so a poll only notifies on an actual change.
@@ -213,6 +216,7 @@ final class BatonMCPServer {
         streams.removeAll()
         streamSessions.removeAll()
         activeSessions.removeAll()
+        sessionClients.removeAll()
         listener?.cancel()
         listener = nil
         isRunning = false
@@ -415,11 +419,17 @@ final class BatonMCPServer {
         }
 
         Task { @MainActor in
+            let userAgent = request.headers["user-agent"]
             let response = await self.dispatch(
-                method: method, id: id, params: params, sessionID: request.sessionID)
+                method: method, id: id, params: params, sessionID: request.sessionID,
+                userAgent: userAgent)
             // The server mints the session id at `initialize` and returns it in the response
             // header; other methods echo the client's id back unchanged.
             let responseSession = method == "initialize" ? self.mintSession() : request.sessionID
+            if method == "initialize", let responseSession {
+                self.sessionClients[responseSession] = MCPClientIdentity.describe(
+                    clientInfo: params["clientInfo"], userAgent: userAgent)
+            }
             self.sendAndClose(conn, HTTPResponse.json(response, sessionID: responseSession))
         }
     }
@@ -439,6 +449,7 @@ final class BatonMCPServer {
     /// audio-focus handles via `handleStreamClosed`), and expire any focus handles it still holds.
     private func endSession(_ sessionID: String) {
         activeSessions.remove(sessionID)
+        sessionClients.removeValue(forKey: sessionID)
         // Session labels are per-connection state and die with it, same as focus handles.
         music.speechLabels.forget(sessionID)
         for (key, sid) in streamSessions where sid == sessionID {
@@ -448,7 +459,8 @@ final class BatonMCPServer {
     }
 
     private func dispatch(
-        method: String, id: Any?, params: [String: Any], sessionID: String? = nil
+        method: String, id: Any?, params: [String: Any], sessionID: String? = nil,
+        userAgent: String? = nil
     ) async -> [String: Any] {
         switch method {
         case "initialize":
@@ -473,6 +485,15 @@ final class BatonMCPServer {
         case "tools/call":
             let name = (params["name"] as? String) ?? ""
             let arguments = (params["arguments"] as? [String: Any]) ?? [:]
+            if name == "speak_summary" {
+                // The 0.20.16 crash began in a speak_summary call and the log could not say
+                // whose. Name the caller before the speech starts, so a crash inside it still
+                // leaves the line behind.
+                let client = sessionID.flatMap { sessionClients[$0] }
+                    ?? MCPClientIdentity.describe(clientInfo: nil, userAgent: userAgent)
+                let connection = sessionID == nil ? "stateless" : "session"
+                batonServerLog.notice("speak_summary called by \(client, privacy: .public) (\(connection, privacy: .public))")
+            }
             let (text, isError) = await BatonMCPToolCatalog.run(
                 name: name, arguments: arguments, music: music, focus: focus, sessionID: sessionID
             )

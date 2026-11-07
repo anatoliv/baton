@@ -10,7 +10,7 @@ import Foundation
 public struct ShareLedger: Codable, Equatable, Sendable {
     public struct Record: Codable, Equatable, Sendable, Identifiable {
         public var id: String
-        /// The link with its key: `https://batonmusic.app/s/<id>#<key>`.
+        /// The link with its key: `https://<share server>/s/<id>#<key>`.
         public var link: String
         public var songID: String
         public var title: String
@@ -60,6 +60,11 @@ public struct ShareLedger: Codable, Equatable, Sendable {
 
         public var status: ShareStatus { summary?.status ?? (expiresAt <= Date() ? .expired : .ready) }
 
+        /// The server that made this link, read from the link itself. Shared Links lists, extends
+        /// and revokes each link there, whatever share server is set now, so links made before
+        /// the setting existed, or before it changed, stay manageable.
+        public var origin: URL? { URL(string: link).flatMap(ShareServer.origin(of:)) }
+
         /// An owned held copy remains revocable even after its old public calendar expiry.
         public var isHeldForReview: Bool {
             summary?.actionRequired != nil && (status == .ready || status == .pending)
@@ -76,6 +81,18 @@ public struct ShareLedger: Codable, Equatable, Sendable {
     public private(set) var pendingFailures: [ShareFailureReport] = []
 
     public init() {}
+
+    /// Every server this device's links live on, in the order their newest link appears.
+    public var origins: [URL] {
+        var seen = Set<URL>()
+        return records.compactMap(\.origin).filter { seen.insert($0).inserted }
+    }
+
+    /// Whether `record` belongs to the server whose list is being merged: every record when
+    /// no server is named.
+    private static func belongs(_ record: Record, to origin: URL?) -> Bool {
+        origin == nil || record.origin == origin
+    }
 
     // Whole-book records never go into the ledger file itself. A released app decodes that file
     // with a `Kind` that knows only songs and mixtapes, and one record it cannot read costs the
@@ -110,11 +127,12 @@ public struct ShareLedger: Codable, Equatable, Sendable {
     /// the server; the link and the song come from here, because only here has them. A share the
     /// server no longer lists (purged after its retention) is dropped once it has ended; a live
     /// one is kept, since a missing row then means a server problem, not a finished share.
-    public mutating func merge(_ summaries: [ShareSummary], now: Date = Date()) {
+    /// `origin` names the server the list came from; links on other servers are left alone.
+    public mutating func merge(_ summaries: [ShareSummary], origin: URL? = nil, now: Date = Date()) {
         let byID = Dictionary(summaries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         records = records.compactMap { record in
             var record = record
-            guard record.containerKind == .song else { return record }
+            guard record.containerKind == .song, Self.belongs(record, to: origin) else { return record }
             if let summary = byID[record.id] {
                 record.summary = summary
                 if let expiry = ShareDate.date(summary.expiresAt) { record.expiresAt = expiry }
@@ -125,16 +143,18 @@ public struct ShareLedger: Codable, Equatable, Sendable {
     }
 
     /// Updates one record from a single summary (after extend or a play-cap change).
-    public mutating func update(_ summary: ShareSummary) {
-        guard let index = records.firstIndex(where: { $0.id == summary.id && $0.containerKind == .song }) else { return }
+    public mutating func update(_ summary: ShareSummary, origin: URL? = nil) {
+        guard let index = records.firstIndex(where: {
+            $0.id == summary.id && $0.containerKind == .song && Self.belongs($0, to: origin)
+        }) else { return }
         records[index].summary = summary
         if let expiry = ShareDate.date(summary.expiresAt) { records[index].expiresAt = expiry }
     }
 
-    public mutating func mergeMixtapes(_ summaries: [MixtapeSummary], now: Date = Date()) {
+    public mutating func mergeMixtapes(_ summaries: [MixtapeSummary], origin: URL? = nil, now: Date = Date()) {
         let byID = Dictionary(summaries.map { ($0.share.id, $0) }, uniquingKeysWith: { first, _ in first })
         records = records.compactMap { original in
-            guard original.containerKind == .mixtape else { return original }
+            guard original.containerKind == .mixtape, Self.belongs(original, to: origin) else { return original }
             var record = original
             if let value = byID[record.id] {
                 record.summary = value.share; record.mixtapeSummary = value
@@ -144,8 +164,10 @@ public struct ShareLedger: Codable, Equatable, Sendable {
             return record.isLive(now: now) || record.isHeldForReview ? record : nil
         }
     }
-    public mutating func updateMixtape(_ summary: MixtapeSummary) {
-        guard let index = records.firstIndex(where: { $0.id == summary.share.id && $0.containerKind == .mixtape }) else { return }
+    public mutating func updateMixtape(_ summary: MixtapeSummary, origin: URL? = nil) {
+        guard let index = records.firstIndex(where: {
+            $0.id == summary.share.id && $0.containerKind == .mixtape && Self.belongs($0, to: origin)
+        }) else { return }
         records[index].summary = summary.share; records[index].mixtapeSummary = summary
         records[index].expiresAt = ShareDate.date(summary.share.expiresAt) ?? records[index].expiresAt
     }
@@ -153,10 +175,10 @@ public struct ShareLedger: Codable, Equatable, Sendable {
     /// Folds the service's book list into the ledger, as `mergeMixtapes` does for mixtapes: the
     /// link and the key come from here, status, expiry and listeners from the service. A book the
     /// service no longer lists is kept while it is live or held, and dropped once it has ended.
-    public mutating func mergeBooks(_ summaries: [BookSummary], now: Date = Date()) {
+    public mutating func mergeBooks(_ summaries: [BookSummary], origin: URL? = nil, now: Date = Date()) {
         let byID = Dictionary(summaries.map { ($0.share.id, $0) }, uniquingKeysWith: { first, _ in first })
         records = records.compactMap { original in
-            guard original.containerKind == .book else { return original }
+            guard original.containerKind == .book, Self.belongs(original, to: origin) else { return original }
             var record = original
             if let value = byID[record.id] {
                 record.summary = value.share; record.bookSummary = Self.keepingContents(of: record.bookSummary, in: value)
@@ -167,8 +189,10 @@ public struct ShareLedger: Codable, Equatable, Sendable {
         }
     }
 
-    public mutating func updateBook(_ summary: BookSummary) {
-        guard let index = records.firstIndex(where: { $0.id == summary.share.id && $0.containerKind == .book }) else { return }
+    public mutating func updateBook(_ summary: BookSummary, origin: URL? = nil) {
+        guard let index = records.firstIndex(where: {
+            $0.id == summary.share.id && $0.containerKind == .book && Self.belongs($0, to: origin)
+        }) else { return }
         records[index].summary = summary.share
         records[index].bookSummary = Self.keepingContents(of: records[index].bookSummary, in: summary)
         records[index].expiresAt = ShareDate.date(summary.share.expiresAt) ?? records[index].expiresAt
@@ -309,12 +333,11 @@ public struct ShareLedger: Codable, Equatable, Sendable {
 
 /// The small pieces of the composer and the Shared Links list that are the same on both apps.
 public enum SharePresentation {
-    /// The message the share sheet is pre-filled with (plan §1): the note, then on its own line
-    /// `"<title> by <artist> <link>"`, dropping whatever is empty.
-    public static func message(title: String, artist: String, note: String, link: URL) -> String {
-        let song = artist.isEmpty ? title : "\(title) by \(artist)"
-        let lead = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        return lead.isEmpty ? "\(song) \(link.absoluteString)" : "\(lead)\n\n\(song) \(link.absoluteString)"
+    /// ShareLink supplies the complete URL as its item. Repeating it in the message
+    /// creates a second rich-link preview in Messages; metadata belongs to that preview.
+    public static func message(note: String) -> String? {
+        let message = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return message.isEmpty ? nil : message
     }
 
     /// Downsamples a waveform (any number of non-negative amplitudes) to the 0–255 peaks the

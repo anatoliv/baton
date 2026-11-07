@@ -40,6 +40,8 @@ extension ShareService {
                   purpose == "enroll" || include.isEmpty else {
                 return .error(400, "invalid", "Invalid authorization request.")
             }
+            // Enrolling is new contact for links; withdrawing and the rest stay open (owner decision O1).
+            if purpose == "enroll", let denial = allowlistDenial(sharerID: owner.id) { return denial }
             // Installation secrets are self-minted, so the per-secret limit alone does not bound
             // one client; per network, one address needs 100 others to fill the grant table below
             // Each IPv6 address is its own network, and the address is only

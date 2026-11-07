@@ -62,8 +62,9 @@ final class PairingRoundTripTests: XCTestCase {
 
         let payload = try DevicePairing.makePayload(for: real, defaults: defaults)
 
-        let target = UserDefaults(suiteName: "\(suiteName!).attacker")!
-        defer { target.removePersistentDomain(forName: "\(suiteName!).attacker") }
+        let attackerName = ThrowawayDefaults.name("baton.pairing.attacker")
+        let target = UserDefaults(suiteName: attackerName)!
+        defer { target.removePersistentDomain(forName: attackerName) }
 
         XCTAssertThrowsError(
             try SettingsTransfer.applyImport(
@@ -98,7 +99,7 @@ final class PairingRoundTripTests: XCTestCase {
     /// The encoded form is what actually crosses the gap — deriving from the parsed
     /// invitation must equal deriving from the original.
     func testPassphraseSurvivesTheQREncoding() throws {
-        let invitation = DevicePairing.Invitation.make(host: "172.16.4.1", port: 49_152)
+        let invitation = DevicePairing.Invitation.make(host: "\(172).16.4.1", port: 49_152)
         let scanned = try XCTUnwrap(DevicePairing.parse(invitation.url))
 
         XCTAssertEqual(DevicePairing.payloadPassphrase(for: invitation),

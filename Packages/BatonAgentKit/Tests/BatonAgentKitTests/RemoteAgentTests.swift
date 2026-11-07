@@ -313,7 +313,191 @@ final class RemoteAgentLoopTests: XCTestCase {
             }
         )
         XCTAssertEqual(turns, 3, "one search, one promise, one second chance — then it stands")
-        XCTAssertEqual(outcome.text, "I'll get right on that.")
+        XCTAssertEqual(outcome.text, "I couldn't finish that request. Please try again.")
+    }
+
+    func testRepeatedPlaybackPromisesDoNotClaimAnActionThatNeverRan() async throws {
+        var turns = 0
+        var calls: [String] = []
+        let outcome = try await RemoteAgent.run(
+            message: "find lazy music and play", history: [], playerContext: nil,
+            config: config(), tools: RemoteAgent.toolSchemas(definitions: TestToolFixtures.definitions),
+            runTool: { call in calls.append(call.name); return (#"{"songs":[]}"#, false) },
+            turn: { _, _ in
+                turns += 1
+                return turns == 1
+                    ? RemoteAgentStep(calls: [self.call("music_search")])
+                    : RemoteAgentStep(text: "I found chill tracks. I'll play them now.")
+            }
+        )
+        XCTAssertEqual(turns, 3, "recovery stays bounded even when the model repeats its promise")
+        XCTAssertEqual(calls, ["music_search"], "the guard must not start music on its own")
+        XCTAssertEqual(outcome.text, "I haven't started playback. Please try again.")
+    }
+
+    func testAFailedPlaybackCallDoesNotJustifyAPromiseOfPlayback() async throws {
+        var turns = 0
+        let outcome = try await RemoteAgent.run(
+            message: "play chill music", history: [], playerContext: nil,
+            config: config(), tools: RemoteAgent.toolSchemas(definitions: TestToolFixtures.definitions),
+            runTool: { _ in ("The music server is unavailable.", true) },
+            turn: { _, _ in
+                turns += 1
+                return turns == 1
+                    ? RemoteAgentStep(calls: [self.call("music_play")])
+                    : RemoteAgentStep(text: "I'll play your chill tracks now.")
+            }
+        )
+        XCTAssertEqual(outcome.text, "I haven't started playback. Please try again.")
+        XCTAssertEqual(outcome.toolCalls.map(\.succeeded), [false])
+    }
+
+    func testAReportedPlaybackStateIsNotAnUnfulfilledPromise() async throws {
+        var turns = 0
+        let outcome = try await RemoteAgent.run(
+            message: "what's playing?", history: [], playerContext: nil,
+            config: config(), tools: RemoteAgent.toolSchemas(definitions: TestToolFixtures.definitions),
+            runTool: { _ in (#"{"now_playing":{"title":"Absolutely"}}"#, false) },
+            turn: { _, _ in
+                turns += 1
+                return turns == 1
+                    ? RemoteAgentStep(calls: [self.call("music_now_playing")])
+                    : RemoteAgentStep(text: "Playing Absolutely by DIDO.")
+            }
+        )
+        XCTAssertEqual(outcome.text, "Playing Absolutely by DIDO.")
+        XCTAssertEqual(outcome.toolsRun, ["music_now_playing"])
+    }
+
+    func testASuccessfulPlaybackCallSupportsThePlaybackReply() async throws {
+        var turns = 0
+        let outcome = try await RemoteAgent.run(
+            message: "play chill music", history: [], playerContext: nil,
+            config: config(), tools: RemoteAgent.toolSchemas(definitions: TestToolFixtures.definitions),
+            runTool: { _ in (#"{"playing":{"title":"Chill"}}"#, false) },
+            turn: { _, _ in
+                turns += 1
+                return turns == 1
+                    ? RemoteAgentStep(calls: [self.call("music_play")])
+                    : RemoteAgentStep(text: "I'll play your chill tracks now.")
+            }
+        )
+        XCTAssertEqual(outcome.text, "I'll play your chill tracks now.")
+        XCTAssertEqual(outcome.toolCalls.map(\.succeeded), [true])
+    }
+
+    func testQuotingAnEarlierPromiseDoesNotChangeAnInformationalAnswer() async throws {
+        let text = "You said ‘I'll play your chill tracks.’"
+        let outcome = try await RemoteAgent.run(
+            message: "what did I say?", history: [], playerContext: nil,
+            config: config(), tools: RemoteAgent.toolSchemas(definitions: TestToolFixtures.definitions),
+            runTool: { _ in XCTFail("answering must not start music"); return ("{}", false) },
+            turn: { _, _ in RemoteAgentStep(text: text) }
+        )
+        XCTAssertEqual(outcome.text, text)
+        XCTAssertTrue(outcome.toolsRun.isEmpty)
+    }
+
+    func testUnfinishedExplicitPlaybackOffersOnlySongsTheLibraryReturned() async throws {
+        var turns = 0
+        var calls: [String] = []
+        let outcome = try await RemoteAgent.run(
+            message: "find lazy music and play", history: [], playerContext: nil,
+            config: config(), tools: RemoteAgent.toolSchemas(definitions: TestToolFixtures.definitions),
+            runTool: { call in
+                calls.append(call.name)
+                return (#"{"songs":[{"id":"s1","title":"Sky","artist":"June"},{"id":"s2","title":"River","artist":"Unknown"}]}"#, false)
+            },
+            turn: { _, _ in
+                turns += 1
+                return turns == 1
+                    ? RemoteAgentStep(calls: [self.call("music_search", ["query": .string("chill")])])
+                    : RemoteAgentStep(text: "I'll play those now.")
+            }
+        )
+        XCTAssertEqual(RemoteAgent.explicitPlaybackQuery("find lazy music and play"), "lazy music")
+        XCTAssertEqual(RemoteAgent.playbackOptions(in: #"{"songs":[{"id":"s1","title":"Sky","artist":"June"},{"id":"s2","title":"River","artist":"Unknown"}]}"#).count, 2)
+        XCTAssertTrue(RemoteAgent.toolSchemas(definitions: TestToolFixtures.definitions).json.contains { $0["name"] as? String == "music_play" })
+        XCTAssertEqual(outcome.toolsRun, ["music_search"])
+        let choice = try XCTUnwrap(outcome.choice)
+        XCTAssertEqual(choice.options.map(\.command), ["play Sky June", "play River"])
+        XCTAssertEqual(outcome.text, choice.question)
+        XCTAssertTrue(choice.requiresExplicitSelection, "recovery must wait for a real selection")
+        XCTAssertEqual(calls, ["music_search"], "offering a choice must not execute it")
+        XCTAssertEqual(turns, 3)
+    }
+
+    func testPlaybackRecoveryRequiresAnExplicitActionAndRealLibraryCandidates() {
+        for query in ["find lazy music", "what's playing?", "don't play lazy music", #"find "and play""#] {
+            XCTAssertNil(RemoteAgent.explicitPlaybackQuery(query), query)
+        }
+        XCTAssertEqual(RemoteAgent.explicitPlaybackQuery("play Sky"), "Sky")
+        XCTAssertEqual(RemoteAgent.explicitPlaybackQuery("search chill then play it."), "chill")
+        let candidates = RemoteAgent.playbackOptions(in: #"{"songs":[{"title":"Invented"},{"id":"","title":"No ID"},{"id":"s1","title":"Sky"},{"id":"s1","title":"Duplicate"},{"id":"s2","title":" "}]}"#)
+        XCTAssertEqual(candidates.map(\.command), ["play Sky"])
+        XCTAssertTrue(RemoteAgent.playbackOptions(in: "not JSON").isEmpty)
+    }
+
+    func testAPlaybackFallbackPreservesToolPermissionAndReportsAFailedAction() async throws {
+        for allowPlayback in [false, true] {
+            var turnIndex = 0
+            let definitions = TestToolFixtures.definitions.filter { allowPlayback || $0["name"] as? String != "music_play" }
+            let outcome = try await RemoteAgent.run(
+                message: "find chill and play", history: [], playerContext: nil,
+                config: config(), tools: RemoteAgent.toolSchemas(definitions: definitions),
+                runTool: { call in
+                    call.name == "music_search"
+                        ? (#"{"songs":[{"id":"s1","title":"Sky"}]}"#, false)
+                        : ("playback failed", true)
+                },
+                turn: { _, _ in
+                    turnIndex += 1
+                    if turnIndex == 1 { return RemoteAgentStep(calls: [self.call("music_search")]) }
+                    if turnIndex == 2 && allowPlayback { return RemoteAgentStep(calls: [self.call("music_play")]) }
+                    return RemoteAgentStep(text: "I couldn't start playback.")
+                }
+            )
+            XCTAssertNil(outcome.choice, "a failed action or missing permission must not offer playback")
+            XCTAssertEqual(outcome.text, "I couldn't start playback.")
+        }
+    }
+
+    func testOneReturnedSongOffersASearchAlternativeAndCompleteGatewayCommands() async throws {
+        var turns = 0
+        let outcome = try await RemoteAgent.run(
+            message: "find chill and play", history: [], playerContext: nil,
+            config: config(), tools: RemoteAgent.toolSchemas(definitions: TestToolFixtures.definitions),
+            runTool: { _ in (#"{"songs":[{"id":"s1","title":"Sky","artist":"June"}]}"#, false) },
+            turn: { _, _ in
+                turns += 1
+                return turns == 1 ? RemoteAgentStep(calls: [self.call("music_search")]) : RemoteAgentStep(text: "Which song?")
+            }
+        )
+        let prompt = try XCTUnwrap(outcome.choice)
+        XCTAssertEqual(prompt.options.map(\.command), ["play Sky June", "search chill"])
+        XCTAssertTrue(prompt.rendered().contains("*1.* Sky"))
+        let gatewayText = prompt.rendered(includeCommands: true)
+        XCTAssertTrue(gatewayText.contains("reply “play Sky June”"))
+        XCTAssertTrue(gatewayText.contains("reply “search chill”"))
+        XCTAssertFalse(gatewayText.contains("*1.*"), "stateless gateway answers need complete commands")
+    }
+
+    func testASearchOnlyRequestNeverGetsAPlaybackFallback() async throws {
+        var turns = 0
+        let outcome = try await RemoteAgent.run(
+            message: "find lazy music", history: [], playerContext: nil,
+            config: config(), tools: RemoteAgent.toolSchemas(definitions: TestToolFixtures.definitions),
+            runTool: { _ in (#"{"songs":[{"id":"s1","title":"Sky","artist":"June"}]}"#, false) },
+            turn: { _, _ in
+                turns += 1
+                return turns == 1
+                    ? RemoteAgentStep(calls: [self.call("music_search")])
+                    : RemoteAgentStep(text: "I found Sky by June.")
+            }
+        )
+        XCTAssertNil(outcome.choice)
+        XCTAssertEqual(outcome.text, "I found Sky by June.")
+        XCTAssertEqual(outcome.toolsRun, ["music_search"])
     }
 
     /// An informational request needs no action, and the notice says so. It must

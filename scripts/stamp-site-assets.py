@@ -13,7 +13,7 @@ import sys
 SITE = Path(os.environ.get("BATON_SITE_DIR") or Path(__file__).resolve().parents[1] / "website")
 # A root-relative link ("/styles.css") is stamped too: 404.html uses one so that a
 # missing nested path such as /a/b/c still loads the stylesheet.
-LINK = re.compile(r'((?:href|src)="/?(?:styles\.css|main\.js))(?:\?v=[A-Za-z0-9_-]+)?(")')
+LINK = re.compile(r'((?:href|src)="/?(?:styles\.css|main\.js|analytics\.js))(?:\?v=[A-Za-z0-9_-]+)?(")')
 
 # The static site's Content-Security-Policy, one per page as a <meta>,
 # because its script-src names the SHA-256 of that page's own inline scripts (the theme

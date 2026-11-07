@@ -127,6 +127,16 @@ struct ShareCollectionSheet: View {
         #endif
     }
     var body: some View {
+        // Until a share server is set up, Share… explains what it needs and nothing else runs:
+        // no fetch, no seal, no `config`, no App Attest (specs/self-hosted-services-gating.md).
+        if SongSharing.shared.isSetUp {
+            composerBody
+        } else {
+            ShareServerNeededView(title: draft.kind == .album ? "Share Album" : draft.source == .selection ? "Share Songs" : "Share Playlist")
+        }
+    }
+
+    private var composerBody: some View {
         NavigationStack {
             Form {
                 Section { preview }
@@ -176,7 +186,7 @@ struct ShareCollectionSheet: View {
             }
             if advertised.expiryChoices.contains(advertised.defaultExpirySeconds) { expires = advertised.defaultExpirySeconds }
         } else {
-            loadError = "Couldn't reach Baton's share service. Check your connection and try again."
+            loadError = "Couldn't reach your share server. Check your connection and the address in \(ShareServerLocation.path)."
         }
         var songs = draft.songs ?? []
         if draft.songs == nil {
@@ -315,7 +325,7 @@ struct ShareCollectionSheet: View {
             }
         case nil:
             if !loading, loadError != nil, !entries.isEmpty {
-                Label("Couldn't reach Baton's share service. Check your connection and try again.",
+                Label("Couldn't reach your share server. Check your connection and the address in \(ShareServerLocation.path).",
                       systemImage: "exclamationmark.triangle").foregroundStyle(Color.warningTint)
                     .accessibilityIdentifier("collection-share-route")
             }
@@ -413,7 +423,7 @@ struct ShareCollectionSheet: View {
         } footer: {
             // The first-share disclosure, as for a song: nothing leaves the device until Create Link.
             if !disclosureSeen {
-                Text("Sharing uploads an encrypted copy of these songs to Baton's share service. It is deleted at expiry unless you allow review preservation above. Baton can't play it: the key is in the link you send.")
+                Text("Sharing uploads an encrypted copy of these songs to your share server. It is deleted at expiry unless you allow review preservation above. The server can't play it: the key is in the link you send.")
                     .accessibilityIdentifier("collection-share-disclosure")
             }
         }
@@ -446,14 +456,14 @@ struct ShareCollectionSheet: View {
 
     @ViewBuilder private func doneSection(_ record: ShareLedger.Record) -> some View {
         if let url = URL(string: record.link) {
-            let message = SharePresentation.message(title: record.title, artist: record.artist, note: note, link: url)
+            let message = SharePresentation.message(note: note)
             Section {
                 Text(record.link)
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
                     .lineLimit(2)
                     .accessibilityIdentifier("collection-share-result-link")
-                ShareLink(item: url, subject: Text(record.title), message: Text(message)) {
+                ShareLink(item: url, subject: Text(record.title), message: message.map { Text($0) }) {
                     Label("Send…", systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("collection-share-send-link")
@@ -465,7 +475,7 @@ struct ShareCollectionSheet: View {
                 }
                 .accessibilityIdentifier("collection-share-copy-link")
             } footer: {
-                Text("\(SharePresentation.expiry(record.expiresAt)). Find this link again in Settings → Shared Links.")
+                Text("\(SharePresentation.expiry(record.expiresAt)). Find this link again in \(SharedLinksLocation.path).")
             }
         }
     }
@@ -516,7 +526,7 @@ struct ShareCollectionSheet: View {
                 case let .failure(refusal):
                     throw SongShareError.other(refusal.message)
                 case nil:
-                    throw SongShareError.other("Couldn't reach Baton's share service. Check your connection and try again.")
+                    throw SongShareError.other("Couldn't reach your share server. Check your connection and the address in \(ShareServerLocation.path).")
                 }
             }
             phase = .done(record)

@@ -198,8 +198,17 @@ final class VoiceInput {
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
             // Same reason: the tap runs on the audio thread, never the main one.
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable buffer, _ in
-                request.append(buffer)
+            // `installTap` raises rather than returns when it refuses the format, for example
+            // one read just before the input device changed. Uncaught, that raise unwinds
+            // through this main-actor task and corrupts the thread's concurrency state, the
+            // Mac 0.20.16 crash class (see `ObjCException`). Thrown instead, it takes the
+            // `catch` below: focus released, session restored, the microphone never started,
+            // and this engine, never started either, goes away with the scope, so the next
+            // tap builds a fresh one.
+            try ObjCException.throwing {
+                input.installTap(onBus: 0, bufferSize: 1024, format: format) { @Sendable buffer, _ in
+                    request.append(buffer)
+                }
             }
             engine.prepare()
             try engine.start()
@@ -224,7 +233,11 @@ final class VoiceInput {
         } catch {
             voiceLog.error("voice start failed: \(error.localizedDescription, privacy: .public)")
             releaseFocusAndRestoreSession()
-            state = .denied("Couldn't start the microphone: \(error.localizedDescription)")
+            // A caught raise carries AVFAudio's internal assertion text, which is for the log.
+            let reason = error is ObjCException.Raised
+                ? "the input device changed or isn't ready. Try again."
+                : error.localizedDescription
+            state = .denied("Couldn't start the microphone: \(reason)")
         }
     }
 

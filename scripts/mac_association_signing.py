@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import uuid
 
-DOMAINS = ["applinks:batonmusic.app", "applinks:baton.tonebox.io"]
+DOMAINS = ["applinks:batonmusic.app"]
 PHONE_APP_ID = "Q8822GNL2H.io.tonebox.baton"  # Verified phone identity, not a Mac prefix inference.
 BUNDLE_ID = "io.tonebox.baton"
 EXPECTED_TEAM_ID = "Q8822GNL2H"  # Independently verified owner team, never used to derive App ID.

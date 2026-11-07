@@ -38,10 +38,43 @@ extension StreamingPlaybackController {
 
     private var radioOnAir: Bool { radioIsOnAir?() == true }
 
+    /// Something else of the app's that plays while the queue does not: the Sound Machine
+    /// Set as `nowPlayingStandIn`; while it is and the queue is not playing,
+    /// the Lock Screen shows it and its pause stops it. The queue playing takes Now Playing back.
+    public struct NowPlayingStandIn {
+        public let title: String
+        public let subtitle: String
+        /// When it started and when it ends (nil plays on), for the time left.
+        public let startedAt: Date
+        public let endsAt: Date?
+        public let stop: @MainActor () -> Void
+
+        public init(title: String, subtitle: String, startedAt: Date, endsAt: Date?,
+                    stop: @escaping @MainActor () -> Void) {
+            self.title = title
+            self.subtitle = subtitle
+            self.startedAt = startedAt
+            self.endsAt = endsAt
+            self.stop = stop
+        }
+    }
+
+    /// The stand-in, when it owns Now Playing: nothing of the queue or the radio is playing.
+    var activeStandIn: NowPlayingStandIn? {
+        guard !isPlaying, !radioOnAir else { return nil }
+        return nowPlayingStandIn
+    }
+
     // Remote/media-key handlers — factored out so the radio-vs-library routing is unit-testable.
     public func handleRemotePlay() { radioOnAir ? radioRemote?.play() : resume() }
-    public func handleRemotePause() { radioOnAir ? radioRemote?.pause() : pause() }
-    public func handleRemoteToggle() { radioOnAir ? radioRemote?.toggle() : (isPlaying ? pause() : resume()) }
+    public func handleRemotePause() {
+        if let standIn = activeStandIn { return standIn.stop() }
+        radioOnAir ? radioRemote?.pause() : pause()
+    }
+    public func handleRemoteToggle() {
+        if let standIn = activeStandIn { return standIn.stop() }
+        radioOnAir ? radioRemote?.toggle() : (isPlaying ? pause() : resume())
+    }
     public func handleRemoteNext() { radioOnAir ? radioRemote?.next() : next() }
     public func handleRemotePrevious() { radioOnAir ? radioRemote?.previous() : previous() }
     public func handleRemoteSeek(to seconds: TimeInterval) { if !radioOnAir { seek(to: seconds) } } // meaningless on a live stream

@@ -93,11 +93,12 @@ STUB
   chmod +x "$WORK/bin/python3"
 }
 
-run_metadata() {   # $1 = subcommand the stub fails on; prints output, returns the status
+run_metadata() {   # $1 = failing subcommand; $2 = read-only (default 0)
   make_stub "$1"
   cat >"$WORK/metadata.sh" <<PRELUDE
 set -euo pipefail
 DIR="$DIR"
+METADATA_READ_ONLY="${2:-0}"
 die() { echo "ERROR: \$*" >&2; exit 1; }
 SKIPPED=()
 $PRINT_SKIPPED
@@ -161,6 +162,20 @@ elif ! grep -q <<<"$out" "  stub app-store-metadata.py check"; then
   bad "metadata clean run: the check log is not indented into the release log. Got: $out"
 else
   ok "metadata clean run indents both logs and continues"
+fi
+
+out="$(run_metadata push 1)"; rc=$?
+if [ "$rc" = 0 ] && ! grep -q <<<"$out" 'stub app-store-metadata.py push' && \
+   grep -q <<<"$out" 'publication held' && grep -q <<<"$out" 'stub app-store-metadata.py check'; then
+  ok "TBX-10721 read-only metadata never invokes push and still checks"
+else
+  bad "TBX-10721 read-only metadata attempted push or lost verification"
+fi
+out="$(run_metadata check 1)"; rc=$?
+if [ "$rc" != 0 ] && grep -q <<<"$out" 'could not be reconciled'; then
+  ok "TBX-10721 read-only metadata still fails a strict check error"
+else
+  bad "TBX-10721 read-only metadata let a strict check error pass"
 fi
 
 # --- D-F4: INCOMPLETE must not exit 0 ----------------------------------------------------
@@ -415,6 +430,78 @@ else
   bad "TBX-5498: the destructive canary build flag is no longer fail-closed"
 fi
 
+# Execute the real import-diagnostic flag parser without Apple, secrets or
+# signing. Its archive marker must be opt-in and independent of the crash canary.
+IMPORT_DIAGNOSTICS_BLOCK="$(awk '/^case "\$ENABLE_IMPORT_DIAGNOSTICS" in$/,/^esac$/' "$SUBJECT")"
+if [ -z "$IMPORT_DIAGNOSTICS_BLOCK" ]; then
+  bad "TBX-10721: import diagnostic flag parser anchor missing"
+else
+  for value in 0 1 invalid; do
+    output="$(ENABLE_IMPORT_DIAGNOSTICS="$value" bash -c '
+      set -eu
+      die() { echo "ERROR: $*" >&2; exit 1; }
+      '"$IMPORT_DIAGNOSTICS_BLOCK"'
+      printf "%s" "$IMPORT_DIAGNOSTICS"
+    ' 2>&1)"
+    rc=$?
+    if { [ "$value" = 0 ] && [ "$rc" = 0 ] && [ "$output" = NO ]; } || \
+       { [ "$value" = 1 ] && [ "$rc" = 0 ] && [ "$output" = YES ]; } || \
+       { [ "$value" = invalid ] && [ "$rc" != 0 ] && [[ "$output" == *'ENABLE_IMPORT_DIAGNOSTICS must be 0 or 1'* ]]; }; then
+      ok "TBX-10721 import diagnostic flag $value has the expected result"
+    else
+      bad "TBX-10721 import diagnostic flag $value returned unexpected status/marker"
+    fi
+  done
+fi
+if grep -q 'BATON_IMPORT_DIAGNOSTICS="$IMPORT_DIAGNOSTICS"' "$SUBJECT"; then
+  ok "TBX-10721 archive receives the separate import diagnostic marker"
+else
+  bad "TBX-10721 archive lost the import diagnostic marker"
+fi
+
+METADATA_MODE_BLOCK="$(awk '/^case "\$METADATA_READ_ONLY" in$/,/^esac$/' "$SUBJECT")"
+if [ -z "$METADATA_MODE_BLOCK" ]; then
+  bad "TBX-10721 metadata read-only parser anchor missing"
+else
+  for value in 0 1 invalid; do
+    METADATA_READ_ONLY="$value" bash -c 'set -eu; die() { exit 1; }; '"$METADATA_MODE_BLOCK"
+    rc=$?
+    if { [ "$value" != invalid ] && [ "$rc" = 0 ]; } || { [ "$value" = invalid ] && [ "$rc" != 0 ]; }; then
+      ok "TBX-10721 metadata read-only flag $value has expected status"
+    else
+      bad "TBX-10721 metadata read-only flag $value returned unexpected status"
+    fi
+  done
+fi
+
+# Exercise the actual pre-upload archive-marker readback with local synthetic plists.
+IMPORT_ARCHIVE_BLOCK="$(awk '/^# Verify import diagnostic archive marker /,/^# End import diagnostic archive marker[.]$/' "$SUBJECT")"
+if [ -z "$IMPORT_ARCHIVE_BLOCK" ]; then
+  bad "TBX-10721 import archive-marker readback anchor missing"
+else
+  for scenario in 'YES YES 0' 'NO NO 0' 'NO YES 1' 'missing YES 1'; do
+    read -r actual expected wanted <<<"$scenario"
+    marker_root="$WORK/import-marker"
+    "$REAL_PYTHON" - "$marker_root" "$actual" <<'PY'
+import plistlib, sys
+from pathlib import Path
+p=Path(sys.argv[1])/'build/Baton.xcarchive/Products/Applications/Baton.app/Info.plist'
+p.parent.mkdir(parents=True,exist_ok=True)
+p.write_bytes(plistlib.dumps({} if sys.argv[2]=='missing' else {'BatonImportDiagnostics':sys.argv[2]}))
+PY
+    {
+      printf 'set -eu\nIOS=%q\nIMPORT_DIAGNOSTICS=%q\n' "$marker_root" "$expected"
+      printf 'die() { exit 1; }\n%s\n' "$IMPORT_ARCHIVE_BLOCK"
+    } >"$WORK/import-marker-check.sh"
+    bash "$WORK/import-marker-check.sh"; rc=$?
+    if [ "$rc" = "$wanted" ]; then
+      ok "TBX-10721 built import marker $actual/requested $expected has expected status"
+    else
+      bad "TBX-10721 built import marker $actual/requested $expected returned $rc"
+    fi
+  done
+fi
+
 # --- The signing setup and its cleanup leave the machine as they found it --
 #
 # The real stretch from the end of the metadata step through the project.yml patch is run
@@ -549,7 +636,7 @@ else
 fi
 
 if "$REAL_PYTHON" "$DIR/test-attach-build.py" >"$WORK/attach-tests.log" 2>&1; then
-  ok "TBX-1000000095 attachment pagination: 8 focused cases, no Apple or credentials"
+  ok "TBX-1000000095 attachment pagination: focused cases, no Apple or credentials"
 else
   bad "TBX-1000000095 attachment pagination regression"
   cat "$WORK/attach-tests.log"

@@ -119,6 +119,10 @@ final class SpeechAudioPlayer {
     /// usable output device does. Nil in the app.
     nonisolated(unsafe) static var startEngineOverride: ((AVAudioEngine) throws -> Void)?
 
+    /// Stands in for `node.play()`, so a test can make it raise the way AVFAudio does when the
+    /// output device never renders (Mac 0.20.16 crash). Nil in the app.
+    nonisolated(unsafe) static var playNodeOverride: ((AVAudioPlayerNode) -> Void)?
+
     init() {
         engine.attach(node)
     }
@@ -197,7 +201,7 @@ final class SpeechAudioPlayer {
                 self.finishNaturally()
             }
         }
-        node.play()
+        guard startNode() else { finishUnplayable(); return }
         isPlayingSegment = true
     }
 
@@ -213,10 +217,42 @@ final class SpeechAudioPlayer {
         guard buffer != nil, !isPlayingSegment else { return }
         startEngineIfNeeded()
         guard engine.isRunning else { finishUnplayable(); return }
-        node.play()
+        guard startNode() else { finishUnplayable(); return }
         isPlayingSegment = true
         isPausedMidClip = false
     }
+
+    /// `node.play()`, with its Objective-C exception caught. False means the clip cannot play.
+    ///
+    /// `engine.isRunning` can be true while the output device is not rendering, and then
+    /// `play()` raises "player did not see an IO cycle." instead of returning. Left to unwind,
+    /// that raise crashed 0.20.16 later on the main thread (see `ObjCException`); caught here,
+    /// it is the same "nobody heard it" ending as an engine that would not start.
+    ///
+    /// On failure the graph is stopped here and now, not left for the linger. An engine that
+    /// says it is running while its device renders nothing would otherwise be kept for up to
+    /// 25 s on Bluetooth, and the next clip would reuse it warm, skip the warm-up, and raise
+    /// again. Stopped, the next clip starts the engine cold.
+    private func startNode() -> Bool {
+        let override = Self.playNodeOverride
+        let node = node
+        guard let raised = ObjCException.catching({
+            if let override { override(node) } else { node.play() }
+        }) else { return true }
+        speechLog.error("""
+            speech: the player would not start, \(raised.name.rawValue, privacy: .public): \
+            \(raised.reason ?? "no reason given", privacy: .public)
+            """)
+        node.stop()
+        isPlayingSegment = false
+        isPausedMidClip = false
+        if engine.isRunning { engine.stop() }
+        engineStartedAt = nil
+        return false
+    }
+
+    /// Whether the graph is running, for tests: a clip whose player raised must leave it stopped.
+    var isEngineRunning: Bool { engine.isRunning }
 
     /// Stop the current clip. Idempotent.
     ///

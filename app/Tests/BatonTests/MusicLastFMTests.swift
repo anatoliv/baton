@@ -19,6 +19,13 @@ struct MusicLastFMTests {
         #expect(sig.count == 32)
     }
 
+    /// The Mac half of an internal task. This suite is hosted by Baton.app, so `BatonApp.init` has
+    /// already run here. Without the hook "Authorize in browser…" has nowhere to send the page.
+    @Test("the Mac app installs a browser for Last.fm's approval page")
+    func macInstallsTheBrowserOpener() {
+        #expect(MusicLastFM.openExternalURL != nil)
+    }
+
     @Test("format would change the signature — so callers must add it after signing")
     func excludesFormat() {
         let a = MusicLastFM.signature(["method": "track.scrobble"], secret: "s")

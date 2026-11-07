@@ -87,11 +87,14 @@ final class IncomingShareFlowUITests: XCTestCase {
         try await deliver(index == 0 ? "A" : "B")
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "incomingShare.sheet").firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Incoming Fixture " + (index == 0 ? "A" : "B")].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Private note " + (index == 0 ? "A" : "B")].exists)
+        capture("player-layout-\(index)")
+        let note = app.staticTexts["Private note " + (index == 0 ? "A" : "B")]
+        if !note.exists { app.buttons["Sharing details"].tap() }
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
         capture("opened-\(index)")
     }
     private func closeIncoming() {
-        app.navigationBars["Shared with you"].buttons["Done"].tap()
+        app.buttons["incomingPlayer.close"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "incomingShare.sheet").firstMatch.waitForNonExistence(timeout: 10))
     }
     private func report() async throws -> [String: Any] {
@@ -164,18 +167,20 @@ final class IncomingShareFlowUITests: XCTestCase {
             "superseded content must be absent from the receiver, independent of underlying catalog rows")
         let play = app.buttons["incomingShare.play"]
         play.tap()
-        let running = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[1-9][0-9]* / [0-9]+ seconds")).firstMatch
+        let running = app.staticTexts.matching(identifier: "incomingShare.elapsed").matching(NSPredicate(format: "label != %@", "0:00")).firstMatch
         XCTAssertTrue(running.waitForExistence(timeout: 15), "actual decrypted native playback clock must advance")
         capture("native-clock-moving")
         XCUIDevice.shared.press(.home); app.activate()
         XCTAssertTrue(play.waitForExistence(timeout: 10)); XCTAssertEqual(play.label, "Play", "backgrounding must stop incoming output")
-        let clock = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+ / [0-9]+ seconds")).firstMatch
+        let clock = app.staticTexts["incomingShare.elapsed"]
         let stoppedPosition = clock.label
         try await Task.sleep(for: .seconds(3))
         XCTAssertEqual(clock.label, stoppedPosition, "incoming playback clock must stay stopped after background/foreground")
         capture("background-stopped-clock")
         play.tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 45), "30 actual listened seconds must unlock reaction")
+        XCTAssertTrue(app.buttons["Send a reaction"].waitForExistence(timeout: 45), "30 actual listened seconds must unlock reaction")
+        app.buttons["Send a reaction"].tap()
+        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 5))
         capture("thirty-seconds-listened")
         app.buttons["Send"].tap()
         XCTAssertTrue(app.staticTexts["incomingShare.sent"].waitForExistence(timeout: 15))
@@ -211,7 +216,7 @@ final class IncomingShareFlowUITests: XCTestCase {
         closeIncoming()
         try await incoming()
         app.buttons["incomingShare.play"].tap()
-        let running = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[1-9][0-9]* / [0-9]+ seconds")).firstMatch
+        let running = app.staticTexts.matching(identifier: "incomingShare.elapsed").matching(NSPredicate(format: "label != %@", "0:00")).firstMatch
         XCTAssertTrue(running.waitForExistence(timeout: 15))
         app.buttons["incomingShare.find"].tap()
         let identity = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Play Identity Different Title from my library")).firstMatch

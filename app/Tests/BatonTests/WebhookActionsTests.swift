@@ -186,6 +186,41 @@ final class WebhookActionsTests: XCTestCase {
         XCTAssertTrue(body.contains("nav/stream?t=secret"), "opted-in action sends the credentialed URL")
     }
 
+    /// A song's {coverUrl} is a signed Subsonic URL too (the client adds the auth query items),
+    /// so a song action with the toggle off must not send it.
+    func testSongCoverUrlStrippedWhenToggleOff() async {
+        var captured: URLRequest?
+        let store = WebhookActionStore(defaults: freshDefaults(),
+                                       send: { captured = $0; return 200 },
+                                       sendWithBody: { (captured = $0, (200, Data())).1 })
+        var action = WebhookAction(name: "Save", urlTemplate: "https://example.test/save?c={coverUrl}")
+        action.bodyTemplate = #"{"cover":"{coverUrl}","title":"{title}"}"#
+        action.allowCredentialedURLs = false
+        _ = await store.run(action, tokens: [
+            "coverUrl": "https://nav/rest/getCoverArt?id=al-1&u=me&t=secret",
+            "title": "Song",
+        ])
+        let url = captured?.url?.absoluteString ?? ""
+        let body = String(data: captured?.httpBody ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertFalse(url.contains("getCoverArt"), "a signed cover URL must not reach the request URL")
+        XCTAssertFalse(body.contains("getCoverArt"), "…nor the body")
+        XCTAssertTrue(body.contains("Song"), "non-credentialed tokens are unaffected")
+    }
+
+    /// With the toggle on, the signed cover URL is sent like the other credentialed URLs.
+    func testSongCoverUrlSentWhenToggleOn() async {
+        var captured: URLRequest?
+        let store = WebhookActionStore(defaults: freshDefaults(),
+                                       send: { captured = $0; return 200 },
+                                       sendWithBody: { (captured = $0, (200, Data())).1 })
+        var action = WebhookAction(name: "Save", urlTemplate: "https://example.test/save")
+        action.bodyTemplate = #"{"cover":"{coverUrl}"}"#
+        action.allowCredentialedURLs = true
+        _ = await store.run(action, tokens: ["coverUrl": "https://nav/rest/getCoverArt?id=al-1&t=secret"])
+        let body = String(data: captured?.httpBody ?? Data(), encoding: .utf8) ?? ""
+        XCTAssertTrue(body.contains("getCoverArt?id=al-1&t=secret"), "opted-in action sends the signed cover URL")
+    }
+
     /// A stored action from before this field existed decodes with the toggle OFF — the safe
     /// default, so an upgrade never starts leaking credentials.
     func testMissingToggleDecodesAsOff() throws {

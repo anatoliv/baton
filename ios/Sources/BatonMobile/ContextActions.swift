@@ -40,8 +40,8 @@ private struct SongSharePresenter: ViewModifier {
         content
             .environment(\.presentSongShare, { song in
                 // Allocate identity and freeze the song/art URL only when opening.
-                request = SongShareRequest(song: song, coverArtURL: song.coverArtID.flatMap {
-                    model.musicLibrary.coverArtURL(id: $0, size: 600)
+                request = SongShareRequest(song: song, coverArtURL: SongSharing.artworkURL(for: song) { id, size in
+                    model.musicLibrary.coverArtURL(id: id, size: size)
                 })
             })
             .sheet(item: $request) { request in

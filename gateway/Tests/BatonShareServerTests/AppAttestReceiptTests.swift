@@ -42,7 +42,7 @@ final class AppAttestReceiptTests: XCTestCase {
         XCTAssertThrowsError(try verify(receipt, i, hash: Data(repeating: 0, count: 32)))
         let other = try F.identity(now: now)
         XCTAssertThrowsError(try i.verifier.verifyReceipt(receipt, leaf: other.leaf, clientHash: challengeHash, now: now))
-        let wrongPolicy = AppAttestConfiguration(appID: "ABCDEFGHIJ.other", environment: "development", audience: ShareLink.defaultBase.absoluteString, bundleVersions: ["123"], validationCategories: [1])
+        let wrongPolicy = AppAttestConfiguration(appID: "ABCDEFGHIJ.other", environment: "development", audience: "https://batonmusic.app", bundleVersions: ["123"], validationCategories: [1])
         let v = AppAttestVerifier(config: wrongPolicy, attestationRoot: i.root, receiptRoot: i.root)
         XCTAssertThrowsError(try v.verifyReceipt(receipt, leaf: i.leaf, clientHash: challengeHash, now: now))
     }
@@ -166,7 +166,7 @@ final class AppAttestReceiptTests: XCTestCase {
         let payload = try AppAttestVerifier.octets(AppAttestVerifier.children(content[1])[0])
         let fields = try AppAttestVerifier.receiptFields(payload)
         let leaf = try Certificate(derEncoded: Array(fields[3]!))
-        let policy = AppAttestConfiguration(appID: "1234567890.com.example.myapp", environment: "production", audience: ShareLink.defaultBase.absoluteString, bundleVersions: ["1"], validationCategories: [1])
+        let policy = AppAttestConfiguration(appID: "1234567890.com.example.myapp", environment: "production", audience: "https://batonmusic.app", bundleVersions: ["1"], validationCategories: [1])
         let v = try AppAttestVerifier(config: policy)
         let date = AppAttestVerifier.receiptDate(String(data: fields[12]!, encoding: .utf8)!)!
         // Apple's specimen field4 contains the raw example challenge, unlike the

@@ -56,6 +56,54 @@ else
 fi
 rm -f "$T/app/Tests/HostTests.swift"
 
+# Tailnet and the remaining private IPv4 range are guarded in every file, including
+# tests. Assemble addresses so this test source is itself safe to publish.
+tailnet="box.tail1234.ts"; tailnet="$tailnet.net"
+printf 'let host = "%s"\n' "$tailnet" >"$T/app/Tests/HostTests.swift"
+out="$("$LINT" --root "$T" 2>&1)"; rc=$?
+if [ "$rc" = 1 ] && grep -q <<<"$out" "app/Tests/HostTests.swift"; then
+  ok "a tailnet fixture is refused everywhere"
+else
+  bad "a tailnet fixture escaped the mirror guard. Got: $out"
+fi
+printf 'let host = "%s"\n' "$(printf '%s' "$tailnet" | tr '[:lower:]' '[:upper:]')" >"$T/app/Tests/HostTests.swift"
+out="$("$LINT" --root "$T" 2>&1)"; rc=$?
+[ "$rc" = 1 ] && ok "tailnet matching is case insensitive" || bad "uppercase tailnet escaped. Got: $out"
+for octet in 16 20 31; do
+  address="172.$octet.5.9"
+  printf 'let host = "%s"\n' "$address" >"$T/app/Tests/HostTests.swift"
+  out="$("$LINT" --root "$T" 2>&1)"; rc=$?
+  if [ "$rc" = 1 ] && grep -q <<<"$out" "app/Tests/HostTests.swift"; then
+    ok "private range boundary $octet is refused in tests"
+  else
+    bad "private range boundary $octet escaped. Got: $out"
+  fi
+done
+for octet in 15 32; do
+  printf 'let host = "172.%s.5.9"\n' "$octet" >"$T/app/Tests/HostTests.swift"
+  out="$("$LINT" --root "$T" 2>&1)"; rc=$?
+  [ "$rc" = 0 ] && ok "public neighbor $octet is not a private-range match" \
+    || bad "public neighbor $octet was incorrectly refused. Got: $out"
+done
+network="172.$((8 + 8)).0.0/12"
+printf '// range %s\n' "$network" >"$T/app/Tests/HostTests.swift"
+out="$("$LINT" --root "$T" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && ok "a CIDR definition is permitted" \
+  || bad "a CIDR definition was incorrectly refused. Got: $out"
+printf '// range %s, actual host %s\n' "$network" "$address" >"$T/app/Tests/HostTests.swift"
+out="$("$LINT" --root "$T" 2>&1)"; rc=$?
+[ "$rc" = 1 ] && ok "a CIDR definition cannot hide a host on the same line" \
+  || bad "a CIDR definition hid a real host. Got: $out"
+for suffix in /24 /99; do
+  printf 'let host = "https://%s%s"\n' "$address" "$suffix" >"$T/app/Tests/HostTests.swift"
+  out="$("$LINT" --root "$T" 2>&1)"; rc=$?
+  [ "$rc" = 1 ] && ok "a private URL path $suffix is not a CIDR exemption" || bad "private URL escaped. Got: $out"
+done
+printf '// invalid range %s/99\n' "$address" >"$T/app/Tests/HostTests.swift"
+out="$("$LINT" --root "$T" 2>&1)"; rc=$?
+[ "$rc" = 1 ] && ok "an invalid CIDR is refused" || bad "invalid CIDR escaped. Got: $out"
+rm -f "$T/app/Tests/HostTests.swift"
+
 printf 'web host %s\n' "$machine" >"$T/docs/internal-notes.md"
 out="$("$LINT" --root "$T" 2>&1)"; rc=$?
 if [ "$rc" = 0 ]; then

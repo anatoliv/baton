@@ -35,7 +35,16 @@ enum VoiceSuggestions {
         return sources
     }
 
-    static let ollamaBase = URL(string: "http://127.0.0.1:11434")!
+    static let ollamaBase = URL(string: LocalModelServers.ollamaBaseURL)!
+
+    /// The Ollama model to offer beside the saved sources, asking Ollama only when the person has
+    /// saved an Ollama source in Settings → Models on this Mac. A Mac that never set one up is not
+    /// probed on every book task (`specs/self-hosted-services-gating.md`, row 13).
+    @MainActor
+    static func ollamaModelToOffer(saved: [ModelSource], detect: () async -> String?) async -> String? {
+        guard saved.contains(where: { $0.provider == .ollama }) else { return nil }
+        return await detect()
+    }
 
     /// The first chat model Ollama on this Mac has, or nil when it is not running. Embedding models
     /// cannot answer, so they are passed over.
@@ -140,8 +149,9 @@ enum VoiceSuggestions {
     @MainActor
     static func liveRouting() async -> Routing {
         let agent = RemoteControlSettings().naturalLanguage
-        let model = await detectOllamaModel()
-        let sources = sources(agent: agent, ollamaModel: model, saved: LocalModelSources.configuredSources(),
+        let saved = LocalModelSources.configuredSources()
+        let model = await ollamaModelToOffer(saved: saved, detect: { await detectOllamaModel() })
+        let sources = sources(agent: agent, ollamaModel: model, saved: saved,
                               onDevice: AppleOnDeviceModel.sourceIfAvailable())
         let agentKey = agent.apiKey
         let agentBase = agent.baseURL.trimmingCharacters(in: .whitespaces)

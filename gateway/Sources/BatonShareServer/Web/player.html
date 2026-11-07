@@ -11,7 +11,7 @@
     <link rel="icon" href="/s/_/icon.svg?v={{V}}" type="image/svg+xml">
     <link rel="stylesheet" href="/s/_/player.css?v={{V}}">
     <script type="module" src="/s/_/player.mjs?v={{V}}"></script>
-</head>
+<link rel="stylesheet" href="/s/_/receiver.css?v={{V}}"></head>
 <body data-state="{{STATE}}">
     <script type="application/json" id="share-data">{{DATA}}</script>
     <div class="ambient" aria-hidden="true"></div>
@@ -27,7 +27,6 @@
         <p class="eyebrow" id="eyebrow"></p>
         <h1 class="title" id="title">{{HEADLINE}}</h1>
         <p class="byline" id="byline">{{SUBLINE}}</p>
-        <blockquote class="note" id="note" hidden><p id="note-text"></p><cite id="note-from"></cite></blockquote>
 
         <section class="player" id="player" hidden aria-label="Player">
             <button class="play" id="play" type="button" aria-label="Play">
@@ -42,6 +41,8 @@
             </div>
         </section>
         <p class="status" id="status" role="status"></p>
+
+        <blockquote class="note" id="note" hidden><p id="note-text"></p><cite id="note-from"></cite></blockquote>
 
         <section class="after" id="after" hidden aria-label="Send something back">
             <p class="after-title" id="after-title">Let them know you listened</p>

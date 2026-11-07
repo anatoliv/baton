@@ -1,0 +1,60 @@
+/* The shared player uses the same cover, centered metadata and transport hierarchy as Baton.
+   Existing templates own media/session behavior; this sheet owns their common presentation. */
+:root {
+  --bg: #FAF7F4; --surface: #FFFFFF; --sunken: #F2EDE8;
+  --bg-raised: #FFFFFF; --bg-sunken: #F2EDE8;
+  --ink: #262A30; --ink-dim: #686A70; --ink-faint: #686A70; --line: #DED8D2;
+  --accent: #A94E2B; --accent-deep: #8D4025; --copper: #C45E36; --copper-ink: #A94E2B;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #30343A; --surface: #3A3F46; --sunken: #353A40;
+    --bg-raised: #3A3F46; --bg-sunken: #353A40;
+    --ink: #F8F5F1; --ink-dim: #BDB7B0; --ink-faint: #BDB7B0; --line: #555A61;
+    --accent: #ED986F; --accent-deep: #ED986F;
+    color-scheme: dark;
+  }
+}
+body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI", sans-serif; }
+main { max-width: 720px; }
+main.card { width: min(100%, 34rem); }
+.card { background: transparent; border: 0; box-shadow: none; }
+.head { flex-direction: column; text-align: center; gap: 22px; }
+.head-text { width: 100%; }
+.cover, .art-wrap { width: min(72vw, 272px); height: auto; aspect-ratio: 1; margin-inline: auto; border-radius: 20px; }
+.cover { box-shadow: 0 12px 32px -12px color-mix(in srgb, var(--copper) 45%, transparent); }
+.cover svg { width: 48%; height: 48%; }
+.art { border-radius: 20px; }
+.kicker, .eyebrow { text-transform: none; letter-spacing: normal; font-size: .85rem; color: var(--ink-dim); }
+.head h1 { font-size: 1rem; line-height: 1.4; font-weight: 500; }
+.title { font: 600 1.3rem/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+.chips { justify-content: center; }
+.now { text-align: center; margin-bottom: 18px; }
+#current { font-size: 1.3rem; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+#current-by, #current-of { white-space: normal; overflow-wrap: anywhere; margin-top: 4px; }
+#player .card { padding-inline: 4px; }
+.player { flex-direction: column-reverse; gap: 22px; }
+.scrub { width: 100%; }
+.play { width: 76px; height: 76px; background: var(--ink); color: var(--bg); box-shadow: none; }
+.play:hover { background: var(--ink); filter: brightness(.93); }
+.play svg { width: 34px; height: 34px; }
+.controls { margin-top: 22px; gap: 38px; }
+.skip { min-width: 44px; min-height: 44px; }
+.note { border: 0; border-radius: 12px; margin-top: 28px; }
+.note p { font: inherit; }
+.tracks { margin-top: 18px; }
+@media (max-width: 380px) {
+  main { padding-inline: 20px; }
+  .controls { gap: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+/* Keep the existing phone sticky transport opaque as the queue scrolls beneath it. */
+#player > .card { background: var(--bg); backdrop-filter: none; }
+body main { padding-bottom: 32px; }
+.times { font-family: var(--sans); font-style: normal; font-variant-numeric: tabular-nums; }
+@media (prefers-color-scheme: dark) {
+  :root { --copper: #ED986F; --copper-ink: #ED986F; --on-copper: #262A30; }
+}

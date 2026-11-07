@@ -323,6 +323,182 @@ extension HelpWhatsNewRelease {
     /// the shipping version, and `scripts/check-release.sh` blocks a release without one.
     static let all: [HelpWhatsNewRelease] = [
         HelpWhatsNewRelease(
+            version: "0.20.32",
+            date: "November 2026",
+            highlight: "Safer webhook actions, and clearer settings.",
+            changes: [
+                HelpWhatsNewChange(.fixed,
+                    "A webhook action now sends a song's cover link only when you allow credentialed URLs for it, like the stream and download links, because all three carry your music server sign-in."),
+                HelpWhatsNewChange(.fixed,
+                    "Settings and messages name the right places: Settings, About, Sharing for your share server and Shared Links, and Collapse Sidebar or Expand Sidebar in the Go menu."),
+                HelpWhatsNewChange(.improved,
+                    "Read aloud says plainly what it keeps: a reading you stop part-way, for Resume Reading, and anything you choose to keep. Speech's Reset to Defaults says everything it resets."),
+                HelpWhatsNewChange(.improved,
+                    "The link field in Add Music no longer looks filled in before you type."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.31",
+            date: "November 2026",
+            highlight: "Your own sounds, and your own tracks.",
+            changes: [
+                HelpWhatsNewChange(.added,
+                    "The Sound Machine takes your own sounds. Choose Your Sounds under the others to add one from a file or from a link to an audio file. Baton trims the silence, evens out the loudness and makes it loop without a click, and it plays and mixes like the rest."),
+                HelpWhatsNewChange(.added,
+                    "Add a track from a file or a link with File → Add Music…, or by dropping an audio file on the window. With your Baton server set up for it, the track goes into your music library; otherwise it stays on this Mac, under Added Music."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.30",
+            date: "November 2026",
+            highlight: "Neater timer buttons.",
+            changes: [
+                HelpWhatsNewChange(.improved,
+                    "The timer's time buttons are now pill-shaped, and the ring around the chosen one follows them."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.29",
+            date: "November 2026",
+            highlight: "A neater Sound Machine.",
+            changes: [
+                HelpWhatsNewChange(.improved,
+                    "The Sound Machine's buttons are now pill-shaped, and the ring around the chosen sound and time follows them."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.28",
+            date: "November 2026",
+            highlight: "How long comes first in the Sound Machine.",
+            changes: [
+                HelpWhatsNewChange(.improved,
+                    "The Sound Machine opens on how long to play, with the sounds below it."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.27",
+            date: "November 2026",
+            highlight: "Nine more Sound Machine sounds.",
+            changes: [
+                HelpWhatsNewChange(.added,
+                    "New recordings: a lake, a sea cave, underwater, a shower, a summer night, a snowstorm, wind chimes and a clock."),
+                HelpWhatsNewChange(.added,
+                    "Hair Dryer, a bright, steady rush of air."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.26",
+            date: "November 2026",
+            highlight: "Seven more Sound Machine sounds.",
+            changes: [
+                HelpWhatsNewChange(.added,
+                    "New in the Sound Machine: a clothes dryer, rain on a tent, a forest with birds, frogs at night, a purring cat, a Portuguese intercity train and an airplane cabin."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.25",
+            date: "November 2026",
+            highlight: "A Sound Machine for sleep and focus.",
+            changes: [
+                HelpWhatsNewChange(.added,
+                    "Sound Machine plays noise, a fan, rain, thunder, the ocean, a stream, a waterfall, a fireplace, crickets, wind or a steam train, on its own or under your music."),
+                HelpWhatsNewChange(.added,
+                    "Mix up to four sounds and save the mixes you like. Play it for a set time, until a time you choose or until your next alarm. It fades out at the end."),
+                HelpWhatsNewChange(.added,
+                    "Open it from the waveform button in the player bar, the moon menu or the menu bar. It stops when your Mac sleeps."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.24",
+            date: "October 2026",
+            highlight: "Album artwork in shared music.",
+            changes: [
+                HelpWhatsNewChange(.fixed,
+                    "New song links keep available album artwork, including WebP and large covers."),
+                HelpWhatsNewChange(.fixed,
+                    "Music Friend follows find-and-play requests and reports when playback did not start."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.23",
+            date: "October 2026",
+            highlight: "One link when you share.",
+            changes: [
+                HelpWhatsNewChange(.fixed,
+                    "Sharing a song, mixtape, collection or book no longer repeats its link in the message. Your optional note is kept."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.22",
+            date: "October 2026",
+            highlight: "The full player, for shared music too.",
+            changes: [
+                HelpWhatsNewChange(.fixed,
+                    "Shared songs and mixtapes use the full-player layout, with Up Next and sharing details kept below the playback controls."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.21",
+            date: "October 2026",
+            highlight: "Internal testing for changing a book's voice.",
+            changes: [
+                HelpWhatsNewChange(.fixed,
+                    "Changing a book's narrator keeps your place when you press Resume."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.20",
+            date: "October 2026",
+            highlight: "Internal testing for book progress across devices.",
+            changes: [
+                HelpWhatsNewChange(.fixed,
+                    "Books show the place or Finished status received from your other device. Resume checks for a newer place before continuing."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.19",
+            date: "October 2026",
+            highlight: "Set up the optional servers you want to use.",
+            changes: [
+                HelpWhatsNewChange(.improved,
+                    "Sharing now needs the HTTPS share server you enter in Settings, About, Sharing. "
+                    + "Without one, Share explains the setup and uploads nothing. Links friends send you still play, "
+                    + "and previous Shared Links stay manageable on their original server."),
+                HelpWhatsNewChange(.improved,
+                    "Speech and transcription server addresses start empty, with examples shown only as placeholders. "
+                    + "Spoken summaries use the system voice when no speech server is set. "
+                    + "An existing working local speech setup is preserved."),
+                HelpWhatsNewChange(.added,
+                    "Help and FAQ explain what works without extra servers and how to run your own share server."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.18",
+            date: "October 2026",
+            highlight: "Baton keeps playing when your sound output hiccups.",
+            changes: [
+                HelpWhatsNewChange(.fixed,
+                    "If your speakers or headphones weren't ready when music started or resumed, Baton could quit. "
+                    + "Now it waits a moment and carries on from the same spot. The level meter and voice input "
+                    + "recover the same way, and voice input says to try again instead of failing silently."),
+            ]
+        ),
+        HelpWhatsNewRelease(
+            version: "0.20.17",
+            date: "October 2026",
+            highlight: "Baton no longer quits when your speakers are not ready to play speech.",
+            changes: [
+                HelpWhatsNewChange(.fixed,
+                    "When an assistant asked Baton to speak while the sound output was not ready, Baton could quit "
+                    + "a minute or so after opening. Now that speech is skipped and Baton keeps running, and the next "
+                    + "one starts normally."),
+                HelpWhatsNewChange(.fixed,
+                    "Authorize in browser in the Last.fm part of Settings now opens Last.fm's approval page. "
+                    + "Before, clicking it did nothing. If Last.fm refuses the key or the approval, Settings now "
+                    + "says why."),
+            ]
+        ),
+        HelpWhatsNewRelease(
             version: "0.20.16",
             date: "October 2026",
             highlight: "Your home server's password stays on your home network.",

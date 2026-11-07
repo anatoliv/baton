@@ -752,6 +752,9 @@ public final class StreamingPlaybackController: RemotePlayerContext {
         // moved to the incoming one. Publishing here would put the bar back on the old
         // track's position and snap it forward again when the ramp promotes.
         guard !isCrossfading else { return }
+        // A replacement/reload opens a local item at zero before its ready callback can seek.
+        // That interim clock is not a new listening position.
+        guard pendingSeek == nil else { return }
         // A host-side seek holds the scrubber at the target until the deck's clock reaches
         // it, so a tick already in flight can't snap it back to where it was.
         if isSeeking {
@@ -1091,7 +1094,11 @@ public final class StreamingPlaybackController: RemotePlayerContext {
 
     /// The "prefer downloads / play only offline" toggle (Settings + Downloads screen).
     public static let offlineModeKey = "baton.music.offlineMode"
-    public static var isOfflineMode: Bool { BatonStorage.defaults.bool(forKey: offlineModeKey) }
+    /// Where `isOfflineMode` reads the toggle. A seam so a test can flip it in a throwaway
+    /// suite: in the app-hosted Mac tests `BatonStorage.defaults` is the owner's real
+    /// `io.tonebox.baton` domain, which a test once wrote and cleared (2026-10-22).
+    public nonisolated(unsafe) static var offlineModeDefaults: UserDefaults = BatonStorage.defaults
+    public static var isOfflineMode: Bool { offlineModeDefaults.bool(forKey: offlineModeKey) }
 
     /// Resolves a queue item's `id` to a playable URL. Handles three cases: an offline
     /// download, a client-side podcast episode (whose id *is* its absolute enclosure URL — see
@@ -1216,7 +1223,8 @@ public final class StreamingPlaybackController: RemotePlayerContext {
         ) { [weak self] note in
             guard let replacement = note.userInfo?[ClippingStore.audioReplacementKey] as? ClippingStore.AudioReplacement
             else { return }
-            MainActor.assumeIsolated { self?.audioReplaced(replacement) }
+            let clippings = note.object as? ClippingStore
+            MainActor.assumeIsolated { self?.audioReplaced(replacement, clippings: clippings) }
         }
     }
 
@@ -1228,6 +1236,10 @@ public final class StreamingPlaybackController: RemotePlayerContext {
     //
     @ObservationIgnored public var radioIsOnAir: (@MainActor () -> Bool)?
     @ObservationIgnored public var radioRemote: RadioRemote?
+    /// The Sound Machine while it plays; see `NowPlayingStandIn`.
+    @ObservationIgnored public var nowPlayingStandIn: NowPlayingStandIn? {
+        didSet { pushNowPlaying() }
+    }
 
     /// Wires the macOS Now Playing remote commands to the transport (once).
     private func configureNowPlaying() {
@@ -1313,6 +1325,11 @@ public final class StreamingPlaybackController: RemotePlayerContext {
     /// Publishes the current track + transport state to macOS Now Playing.
     private func pushNowPlaying() {
         guard systemNowPlaying else { return }
+        if let standIn = activeStandIn {
+            nowPlayingCenter.updateStandIn(title: standIn.title, subtitle: standIn.subtitle,
+                                           startedAt: standIn.startedAt, endsAt: standIn.endsAt)
+            return
+        }
         let coverID = nowPlaying?.coverArtID
         let directArt = nowPlaying?.artworkURL
         // Recompute the artwork URL when either the Subsonic cover id or the direct art URL
@@ -2500,12 +2517,14 @@ public final class StreamingPlaybackController: RemotePlayerContext {
     /// - the current track is opened again at the same place, as a share of its length, since
     ///   another voice reads at another pace; playing goes on playing, paused stays paused, and
     ///   stopped stays stopped at its start.
-    func audioReplaced(_ replacement: ClippingStore.AudioReplacement) {
+    func audioReplaced(_ replacement: ClippingStore.AudioReplacement, clippings: ClippingStore? = nil) {
         let old = replacement.previousSongID
         let song = replacement.song
         guard queue.contains(where: { $0.id == old }) else { return }
         let wasCurrent = nowPlaying?.id == old
-        let place = currentTime
+        // A replacement can arrive before the first ready/clock callback. Carry the parked
+        // seek or saved resume into its new duration instead of persisting the interim zero.
+        let place = pendingSeek ?? pendingResumeOffset ?? currentTime
         // A blend into or out of it is made of the old audio: end it, and the boundary that
         // follows is an ordinary one, made from the new file. A blend between other tracks
         // carries on.
@@ -2532,6 +2551,12 @@ public final class StreamingPlaybackController: RemotePlayerContext {
             pendingSeek = target > 0 ? target : nil
             loadCurrent(autoplay: state != .paused, isContinuation: true)
             if target > 0 { currentTime = target }
+            // A paused item may emit no further clock after the seek. Keep its book's saved
+            // place aligned now, so main Resume cannot replace it with the interim zero.
+            lastProgressSaveTime = target
+            if let clippings {
+                BookPlayback.preservePlaceAfterAudioReplacement(song, time: target, clippings: clippings)
+            }
         case .idle:
             // Stopped keeps its track at 0:00 for a later Play; that track is now the new file.
             guard avDeck.hasCurrentItem else { return }

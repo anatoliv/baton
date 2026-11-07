@@ -30,7 +30,8 @@ extension ShareService {
             try push.optOut(owner: owner.digest, deviceID: deviceID)
             return .noContent
         }
-        guard config.enabled, push.policy.enabled, let admission = reactionPushAdmission else {
+        guard config.enabled, push.policy.enabled, let admission = reactionPushAdmission,
+              allowlistDenial(sharerID: owner.id) == nil else {
             return .error(503, "push_disabled", "Reaction notifications are unavailable.")
         }
         if let denial = try enforcementCreateDenial(owner) { return denial }

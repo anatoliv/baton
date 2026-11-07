@@ -101,6 +101,71 @@ final class ClippingAudioReplacementTests: XCTestCase {
         XCTAssertEqual(c.nowPlaying?.duration, 40, "the queue knows the chapter's new length")
     }
 
+    /// The main book Resume compares the saved place with its paused player. Replacing the
+    /// audio must keep that ledger in the new duration too, or Resume queues a stale offset.
+    func testPausedRevoiceKeepsTheSavedBookPlaceAlignedWithThePlayer() async throws {
+        let c = try await playBook()
+        let clippings = try XCTUnwrap(store)
+        c.onProgressUpdate = { song, time, duration in
+            BookPlayback.record(song, time: time, duration: duration,
+                                chapterCount: 2, clippings: clippings)
+        }
+        c.seek(to: 7)
+        try await wait(5) { c.currentTime >= 7.2 }
+        c.pause()
+        let left = c.currentTime
+        XCTAssertEqual(clippings.ledger.document("doc-1")?.seconds ?? -1, left, accuracy: 0.6)
+
+        try revoice(0)
+        try await wait(8) {
+            (c.itemDurationsForTesting.current ?? 0) > 30 && abs(c.currentTime - left * 2) < 0.6
+        }
+        XCTAssertEqual(c.state, .paused)
+        XCTAssertEqual(c.currentTime, left * 2, accuracy: 0.6)
+        let saved = clippings.ledger.document("doc-1")
+        XCTAssertEqual(saved?.chapterIndex, 0)
+        XCTAssertEqual(saved?.seconds ?? -1, c.currentTime, accuracy: 0.6,
+                       "the book's Resume must not queue the old or zero offset")
+        XCTAssertTrue(BookTransport.usesPlayhead(loadedChapter: 0, isPlaying: false,
+                                               playhead: c.currentTime, record: saved))
+    }
+
+    /// No clock has run yet: the saved book offset is intent waiting for the first item.
+    func testRemakeBeforeTheFirstClockKeepsThePendingBookResume() throws {
+        var ledger = store.ledger
+        ledger.setPosition(documentID: "doc-1", chapterIndex: 0, seconds: 7)
+        store.ledger = ledger
+        let clippings = try XCTUnwrap(store)
+        let c = makeController()
+        c.resumeOffsetProvider = { BookPlayback.resumeOffset(for: $0, clippings: clippings) }
+        c.play(chapters.map(\.asSong), startAt: 0)
+        XCTAssertEqual(c.currentTime, 0, "the initial resume clock has not run")
+
+        try revoice(0)
+
+        XCTAssertEqual(clippings.ledger.document("doc-1")?.seconds ?? -1, 14, accuracy: 0.01,
+                       "the pending seven-second place scales into the new forty-second audio")
+        XCTAssertEqual(c.currentTime, 14, accuracy: 0.01)
+    }
+
+    func testAudioReplacementDoesNotTurnAFinishedBookIntoAReplay() {
+        var ledger = store.ledger
+        ledger.setPosition(documentID: "doc-1", chapterIndex: 1, seconds: 20,
+                           at: Date(timeIntervalSince1970: 10))
+        ledger.setFinished(true, documentID: "doc-1", at: Date(timeIntervalSince1970: 11))
+        store.ledger = ledger
+        let before = store.ledger.document("doc-1")
+
+        BookPlayback.preservePlaceAfterAudioReplacement(chapters[1].asSong, time: 120,
+                                                       clippings: store, now: Date(timeIntervalSince1970: 12))
+
+        let after = store.ledger.document("doc-1")
+        XCTAssertEqual(after?.finished, true)
+        XCTAssertEqual(after?.seconds, before?.seconds)
+        XCTAssertEqual(after?.positionAt, before?.positionAt)
+        XCTAssertEqual(after?.finishedAt, before?.finishedAt)
+    }
+
     /// Playing through a chapter when its new audio lands: it goes on in the new voice from the
     /// same place, rather than playing the old file to its end.
     func testAPlayingChapterSwitchesToTheNewVoiceInPlace() async throws {

@@ -63,10 +63,17 @@ struct HomeView: View {
             // navigation bar. Home's title happens to be a greeting rather than the
             // screen's name, which is the only way it differs from the other four.
             .rootScreenHeader(greeting, subtitle: subtitle) {
-                Button { showsSettings = true } label: {
-                    Image(systemName: "gearshape")
+                HStack(spacing: 14) {
+                    // The Sound Machine is not music, and the player's button is only there
+                    // while a song is loaded (owner). Filled while it plays.
+                    SoundMachineButton(identifier: "home-sound-machine") {
+                        Image(systemName: model.soundMachine.isPlaying ? "waveform.circle.fill" : "waveform.circle")
+                    }
+                    Button { showsSettings = true } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
                 }
-                .accessibilityLabel("Settings")
             }
             .sheet(isPresented: $showsSettings) {
                 MobileSettingsView(model: model)

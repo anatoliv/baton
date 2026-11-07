@@ -56,6 +56,18 @@ public enum BookPlayback {
         return finishedNow ? documentID : nil
     }
 
+    /// A loaded chapter remade at another pace keeps its proportional place. This is an
+    /// audio change, not listening/replay: leave an existing Finished mark and its clocks alone.
+    static func preservePlaceAfterAudioReplacement(_ song: NavidromeSong, time: TimeInterval,
+                                                   clippings: ClippingStore, now: Date = Date()) {
+        guard let item = clippings.item(forSongID: song.id),
+              let documentID = item.clipping.documentID, let index = item.clipping.chapterIndex else { return }
+        var ledger = clippings.ledger
+        guard ledger.document(documentID)?.finished != true else { return }
+        ledger.setPosition(documentID: documentID, chapterIndex: index, seconds: time, at: now)
+        clippings.ledger = ledger
+    }
+
     /// How far into a finished book a replay has to get before the book counts as unfinished.
     public static let replayUnfinishSeconds: TimeInterval = 60
 

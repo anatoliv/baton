@@ -43,6 +43,7 @@ struct BooksView: View {
     /// The book being shared as a link.
     @State private var sharingBook: BookShareDraft?
     @State private var showsReadAlong = false
+    @State private var settingUpServer = false
     /// "Previously…": offered by Play on a book last heard more than a day ago.
     @State private var recap = MobileRecapOffer()
     @State private var recapSpeaker = MobileRecapSpeaker()
@@ -54,6 +55,17 @@ struct BooksView: View {
     /// Read live through the model's switch, so turning Documents off in Settings hides the
     /// books and the import menu at once.
     private var documentsOn: Bool { model.documentsSwitch.isOn }
+
+    /// The empty list's words: never a Baton server the phone does not have.
+    static func emptyDescription(documentsOn: Bool, serverSetUp: Bool) -> String {
+        guard documentsOn else {
+            return "Turn on Documents in Settings to make narrated books from PDFs, EPUBs, web pages and text files."
+        }
+        guard serverSetUp else {
+            return "Books on this iPhone are made by a Baton server you run, which isn't set up yet (Settings → Baton Server). Until then, AirDrop a document to your Mac and make the book there."
+        }
+        return "Open a PDF, EPUB or text file in Baton from Files or the share sheet, or tap + to import a file or a link, and your Baton server reads it to you here."
+    }
 
     /// Each book once, from what has landed and what the home server says (M5.3). While
     /// filtering, a book is matched by its title or author, or by what its chapters say, through
@@ -119,6 +131,9 @@ struct BooksView: View {
             ChangeVoiceScreen(book: book, model: model) { changingVoice = nil }
         }
         .sheet(item: $sharingBook) { draft in ShareBookSheet(book: draft) }
+        .sheet(isPresented: $settingUpServer) {
+            NavigationStack { BatonServerSettingsView(config: model.agentConfig, model: model) }
+        }
         .sheet(isPresented: $showsReadAlong) {
             MobileReadAlongSheet(model: model)
         }
@@ -145,13 +160,18 @@ struct BooksView: View {
                     if model.clippingSearch.isFiltering && documentsOn && !model.shelfBooks.isEmpty {
                         ContentUnavailableView.search(text: filter)
                     } else {
-                        ContentUnavailableView(
-                            "No books yet",
-                            systemImage: "books.vertical",
-                            description: Text(documentsOn
-                                ? "Open a PDF, EPUB or text file in Baton from Files or the share sheet, or tap + to import a file or a link, and your Baton server reads it to you here."
-                                : "Turn on Documents in Settings to make narrated books from PDFs, EPUBs, web pages and text files.")
-                        )
+                        ContentUnavailableView {
+                            Label("No books yet", systemImage: "books.vertical")
+                        } description: {
+                            Text(Self.emptyDescription(documentsOn: documentsOn, serverSetUp: model.books.isConfigured))
+                        } actions: {
+                            // Lane B: a phone with no Baton server says so and links the row,
+                            // rather than promising a server that reads books aloud.
+                            if documentsOn && !model.books.isConfigured {
+                                Button("Set Up Baton Server…") { settingUpServer = true }
+                                    .accessibilityIdentifier("books-set-up-server")
+                            }
+                        }
                     }
                 }
             } else {
@@ -217,7 +237,7 @@ struct BooksView: View {
             Button("Import") {
                 let raw = linkText.trimmingCharacters(in: .whitespacesAndNewlines)
                 let withScheme = raw.contains("://") ? raw : "https://\(raw)"
-                if let url = URL(string: withScheme), PendingShareInbox.isBatonShareLink(url) {
+                if let url = URL(string: withScheme), PendingShareInbox.isBatonShareLink(url, shareServer: SongSharing.configuredServer()) {
                     show(MobileModel.shareLinkIsNotADocument)
                 } else if let url = URL(string: withScheme), MobileDocuments.isWebLink(url) {
                     model.offerImport(url)
@@ -614,15 +634,26 @@ struct BooksView: View {
     /// Pause or Resume while this book is the collection in it, else Resume from the book's
     /// place, or Play.
     private func mainAction(_ book: MobileBookShelf.Book) -> BookTransport.Action {
-        BookTransport.action(model.music.collectionState(Self.source(book)),
-                             finished: book.finished, hasPosition: book.position != nil)
+        let state = model.music.collectionState(Self.source(book))
+        let usePlayer = BookTransport.usesPlayhead(
+            loadedChapter: state.isLoaded ? book.loadedChapter(nowPlayingID: model.music.nowPlaying?.id) : nil,
+            isPlaying: model.music.isPlaying, playhead: model.music.currentTime,
+            record: store.ledger.document(book.documentID),
+            lastChapter: book.chapters.last.flatMap { chapter in
+                chapter.item?.clipping.durationSeconds.map { (chapter.index, $0) }
+            })
+        return BookTransport.action(usePlayer ? state : .idle,
+                                    finished: book.finished, hasPosition: book.position != nil)
     }
 
-    /// Toggle the player for the book in it; queue any other book from its place. A book in the
-    /// player is never queued again: its saved place trails the playhead by up to five seconds,
-    /// so that jumped it back, and it offered "Previously…" in the middle of listening.
+    /// Pause immediately. Resume pulls the other device's place first, then keeps the
+    /// paused player unchanged unless that place has moved elsewhere.
     private func performMain(_ book: MobileBookShelf.Book) {
-        if !model.music.toggleIfLoaded(Self.source(book)) { play(book) }
+        if model.music.collectionState(Self.source(book)) == .playing {
+            model.music.pause()
+        } else {
+            play(book, resumingLoaded: true)
+        }
     }
 
     /// Read Along follows the chapter in the player, so a book that is not playing starts from
@@ -642,29 +673,44 @@ struct BooksView: View {
     /// from the merged ledger: a phone kept on screen never pulls on its own. A slow
     /// or unreachable gateway starts the book from the place here; a tap on another chapter
     /// starts that chapter at once.
-    private func play(_ book: MobileBookShelf.Book, fromChapter index: Int? = nil) {
+    private func play(_ book: MobileBookShelf.Book, fromChapter index: Int? = nil, resumingLoaded: Bool = false) {
         guard BookPlacePull.resumes(fromChapter: index, placeChapter: book.position?.chapterIndex),
               let pull = model.bookPlacePull() else {
-            playFromPlace(book, fromChapter: index)
+            playFromPlace(book, fromChapter: index, resumingLoaded: resumingLoaded)
             return
         }
         guard pullingPlace != book.documentID else { return }
         pullingPlace = book.documentID
+        let generation = model.music.stateGeneration
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(400))
             if pullingPlace == book.documentID { gettingPlace = book.documentID }
         }
         Task { @MainActor in
-            _ = await BookPlacePull.run(sync: pull)
+            let outcome = await BookPlacePull.run(sync: pull, isCurrent: {
+                !Task.isCancelled && model.music.stateGeneration == generation
+            })
+            guard pullingPlace == book.documentID else { return }
             pullingPlace = nil
             gettingPlace = nil
+            guard outcome != .superseded else { return }
             var fresh = book
             (fresh.position, fresh.finished) = BookPlacePull.place(of: book.documentID, in: store.ledger)
-            playFromPlace(fresh, fromChapter: index)
+            playFromPlace(fresh, fromChapter: index, resumingLoaded: resumingLoaded)
         }
     }
 
-    private func playFromPlace(_ book: MobileBookShelf.Book, fromChapter index: Int? = nil) {
+    private func playFromPlace(_ book: MobileBookShelf.Book, fromChapter index: Int? = nil,
+                               resumingLoaded: Bool = false) {
+        if resumingLoaded, model.music.collectionState(Self.source(book)) == .paused,
+           BookTransport.usesPlayhead(loadedChapter: book.loadedChapter(nowPlayingID: model.music.nowPlaying?.id),
+                                     isPlaying: false, playhead: model.music.currentTime, record: store.ledger.document(book.documentID),
+                                     lastChapter: book.chapters.last.flatMap { chapter in
+                                         chapter.item?.clipping.durationSeconds.map { (chapter.index, $0) }
+                                     }) {
+            model.music.resume()
+            return
+        }
         if index == nil, documentsOn, !book.finished, book.position != nil {
             let prepared = MobileRecap.preparedBook(for: book, homeServer: model.books)
             if recap.consider(book, prepared: prepared, lastPlayed: store.ledger.document(book.documentID)?.positionAt) { return }
@@ -818,10 +864,9 @@ private struct SolidTopEdge: ViewModifier {
 }
 
 /// How far through a book the listener is: "12% heard" or "Finished", and the bar.
-/// From the live playhead while one of the book's chapters is in the player, else from the saved
-/// place, which the shared ledger keeps in UserDefaults where observation does not see it: read
-/// alone it never redrew while the book played. A view of its own, so only this redraws with the
-/// playhead, and only for the book in the player.
+/// Follows the live playhead while listening and the observed shared ledger after a
+/// cross-device handoff. A paused local queue only supplies progress while its place still
+/// agrees with the ledger. This small view isolates playhead redraws from the whole shelf.
 private struct MobileBookHeard: View {
     enum Part { case words, bar(maxWidth: CGFloat?) }
 
@@ -830,8 +875,14 @@ private struct MobileBookHeard: View {
     let part: Part
 
     var body: some View {
-        let loaded = model.music.collectionState(BooksView.source(book)).isLoaded
+        let currentChapter = model.music.collectionState(BooksView.source(book)).isLoaded
             ? book.loadedChapter(nowPlayingID: model.music.nowPlaying?.id) : nil
+        let loaded = BookTransport.usesPlayhead(loadedChapter: currentChapter, isPlaying: model.music.isPlaying,
+                                                playhead: model.music.currentTime, record: model.clippings.ledger.document(book.documentID),
+                                     lastChapter: book.chapters.last.flatMap { chapter in
+                                         chapter.item?.clipping.durationSeconds.map { (chapter.index, $0) }
+                                     })
+            ? currentChapter : nil
         let place = BookTransport.place(loadedChapter: loaded, playhead: loaded == nil ? 0 : model.music.currentTime,
                                         saved: book.position)
         let fraction = book.listenedFraction(at: place, live: loaded != nil)

@@ -1,3 +1,4 @@
+import BatonSpeech
 import BatonSubsonicKit
 import BatonShareKit
 import OSLog
@@ -75,6 +76,10 @@ final class BatonAppDelegate: NSObject, NSApplicationDelegate, ObservableObject 
 
     /// Set by `BatonApp.init()` to the scene's router, for the same reason as `music`.
     var commandRouter: BatonCommandRouter!
+
+    /// Speech hosts this Mac relied on through the old loopback default, decided in
+    /// `BatonApp.init()` and checked once after launch (O3).
+    var speechLoopbackCandidates: [SpeechConfig.LoopbackCandidate] = []
 
     /// Files from one Finder hand-over, gathered until the main actor's next turn.
     private var openedFiles: [URL] = []
@@ -170,6 +175,13 @@ final class BatonAppDelegate: NSObject, NSApplicationDelegate, ObservableObject 
         // phone's AppServicesHolder.
         MacIntentServices.model = music
         BatonMCPSpeakTools.sweepStaleTempFiles() // clear orphaned speech clips
+        // O3: keep a speech server this Mac used through the old loopback
+        // default, if one answers there now. Off the launch path, once, and only on a Mac that
+        // had launched Baton before; a fresh install has no candidates and probes nothing.
+        let speechCandidates = speechLoopbackCandidates
+        if !speechCandidates.isEmpty {
+            Task { await SpeechConfig.finishLoopbackMigration(speechCandidates) }
+        }
 
         // A cover-art request that comes back 401 or 403 raises the browse store's own
         // error, which is what the library grid already shows through `ContentStatePlaceholder`.
@@ -226,6 +238,7 @@ final class BatonAppDelegate: NSObject, NSApplicationDelegate, ObservableObject 
         // Alarm and Timer: Baton's own clock while it runs, and a notification for
         // each alarm in case it is not running at the time.
         music.alarms.start(model: music)
+        MacSoundMachine.start(music.soundMachine, alarms: music.alarms.store, music: music.music)
         // Bring up the floating speaking HUD (independent, all-Spaces panel).
         speakingHUD = SpeakingHUDPresenter(model: music)
     }
@@ -318,6 +331,9 @@ struct BatonApp: App {
     static let aboutWindowID = "baton-about"
 
     init() {
+        #if DEBUG
+        GatingNetworkLog.installIfRequested()
+        #endif
         // Create the shared NSApplication here, on the main thread, before anything can start
         // work on another thread. `CrashReporting.startIfEnabled()` starts the SDK on a
         // background queue, and if that reaches `NSApplication.shared` first, AppKit
@@ -333,7 +349,15 @@ struct BatonApp: App {
         // Before anything asks the cache to hold something. The default is 512KB in
         // memory — about four covers against a 2,600-album library.
         ArtworkCache.configureURLCache()
+        // Before `LegacyKeyMigration` writes its marker, which is what tells a Mac that has run
+        // Baton before from a fresh install (O3). Never under XCTest.
+        let speechCandidates = BatonEnvironment.current.isTesting ? []
+            : SpeechConfig.loopbackMigrationCandidates(isExistingInstall: SpeechConfig.looksLikeExistingInstall())
         LegacyKeyMigration.run()
+        // Last.fm's "Authorize in browser…" hands its approval page to this hook. Only the
+        // iPhone app installed one, so on the Mac the button fetched a token and dropped the
+        // page: nothing happened.
+        MusicLastFM.openExternalURL = { url in Task { @MainActor in NSWorkspace.shared.open(url) } }
         // Start Sparkle's background update scheduler at launch — not lazily from the
         // Settings UI — so a user who just plays music still receives automatic checks.
         // Gated on a genuinely-live channel so a placeholder-key dev build stays dormant.
@@ -362,6 +386,7 @@ struct BatonApp: App {
         _commandRouter = State(initialValue: router)
         appDelegate.music = music
         appDelegate.commandRouter = router
+        appDelegate.speechLoopbackCandidates = speechCandidates
         music.alarms.router = router
     }
 
@@ -397,10 +422,8 @@ struct BatonApp: App {
         // user was actually looking at is its own version of nothing happening.
         NSApp.activate(ignoringOtherApps: true)
         switch link {
-        case let .share(id, key):
-            appDelegate.presentIncomingShare(ShareInvitation(id: id, key: key))
-        case let .mixtape(id, key):
-            appDelegate.presentIncomingShare(ShareInvitation(id: id, key: key, kind: .mixtape))
+        case .share, .mixtape:
+            if let invitation = link.invitation { appDelegate.presentIncomingShare(invitation) }
         case .presentPlayer:
             commandRouter.showNowPlayingToken += 1
         case let .playSong(id):
@@ -474,16 +497,16 @@ struct BatonApp: App {
                 // the phone, in Shared/, so the two cannot mean different things by it.
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     guard let url = activity.webpageURL else { return }
-                    if BatonDeepLink.isBrowserOnlyShare(url) { NSWorkspace.shared.open(url); return }
-                    guard let link = BatonDeepLink(url: url) else { return }
+                    if BatonDeepLink.isBrowserOnlyShare(url, shareServer: SongSharing.configuredServer()) { NSWorkspace.shared.open(url); return }
+                    guard let link = BatonDeepLink(url: url, shareServer: SongSharing.configuredServer()) else { return }
                     Task { await handle(link) }
                 }
                 .onOpenURL { url in
                     // A document from Finder's Open With. The delegate gathers the
                     // files of one hand-over, then sends them to the import sheet.
                     if url.isFileURL { appDelegate.receiveOpenedFile(url); return }
-                    if BatonDeepLink.isBrowserOnlyShare(url) { NSWorkspace.shared.open(url); return }
-                    guard let link = BatonDeepLink(url: url) else { return }
+                    if BatonDeepLink.isBrowserOnlyShare(url, shareServer: SongSharing.configuredServer()) { NSWorkspace.shared.open(url); return }
+                    guard let link = BatonDeepLink(url: url, shareServer: SongSharing.configuredServer()) else { return }
                     Task { await handle(link) }
                 }
                 #if DEBUG
@@ -493,7 +516,7 @@ struct BatonApp: App {
                 .task {
                     guard BatonStorage.isProbe, !Self.probeLinkOpened,
                           let raw = ProcessInfo.processInfo.environment["BATON_DEBUG_OPEN_LINK"],
-                          let url = URL(string: raw), let link = BatonDeepLink(url: url) else { return }
+                          let url = URL(string: raw), let link = BatonDeepLink(url: url, shareServer: SongSharing.configuredServer()) else { return }
                     Self.probeLinkOpened = true
                     await handle(link)
                 }
@@ -594,6 +617,18 @@ struct BatonApp: App {
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: 460, height: 520)
+        .defaultPosition(.center)
+
+        // The Sound Machine, from the menus.
+        Window("Sound Machine", id: MacSoundMachine.windowID) {
+            MacSoundMachineWindow()
+                .environment(music)
+                .tint(.batonOrange)
+                .batonChrome()
+                .defaultAppStorage(BatonStorage.defaults)
+        }
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 420, height: 640)
         .defaultPosition(.center)
 
         // In-app Help window (⌘?). Two-pane help center that renders the

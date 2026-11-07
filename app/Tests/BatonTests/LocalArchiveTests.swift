@@ -14,7 +14,7 @@ private func freshHistory() -> MusicPlayHistory {
     // Inject a unique directory: the archive is an on-disk JSONL, so without this every
     // test would share ~/Library/Application Support/Baton/play-history.jsonl and see each other's
     // entries.
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(ThrowawayDefaults.name("hist"), isDirectory: true)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("baton-hist-\(UUID().uuidString)", isDirectory: true)
     return MusicPlayHistory(defaults: UserDefaults(suiteName: ThrowawayDefaults.name("hist"))!,
                             clock: { Date(timeIntervalSince1970: 1_700_000_000) },
                             directory: dir)

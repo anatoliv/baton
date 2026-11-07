@@ -39,28 +39,38 @@ final class AgentSharingToolTests: XCTestCase {
     }
 
     func testAgentRefusesBeforeManualConsentAndReportsAnError() async {
-        let tools = AgentTools(model: MobileModel(), canShare: { false })
+        let tools = AgentTools(model: MobileModel(), canShare: { false }, isSetUp: { true })
         let result = await tools.run(name: "music_share", arguments: ["query": "must not search or upload"], sessionID: nil)
         XCTAssertTrue(result.isError)
         XCTAssertTrue(result.text.hasPrefix("Share a song once from Baton itself first"))
     }
 
+    /// No share server: the tool says so first, before consent, a search or any upload.
+    func testAgentRefusesWithoutAShareServerBeforeAnythingElse() async {
+        for consent in [false, true] {
+            let tools = AgentTools(model: MobileModel(), canShare: { consent }, isSetUp: { false })
+            let result = await tools.run(name: "music_share", arguments: ["query": "must not search or upload"], sessionID: nil)
+            XCTAssertTrue(result.isError)
+            XCTAssertEqual(result.text, SongSharing.notSetUpMessage)
+        }
+    }
+
     func testInvalidExpiryCannotReachSongResolution() async {
-        let tools = AgentTools(model: MobileModel(), canShare: { true })
+        let tools = AgentTools(model: MobileModel(), canShare: { true }, isSetUp: { true })
         let result = await tools.run(name: "music_share", arguments: ["expires_days": 2], sessionID: nil)
         XCTAssertTrue(result.isError)
         XCTAssertEqual(result.text, "expires_days must be 1, 7 or 30.")
     }
 
     func testNoCurrentSongIsAnErrorRatherThanFabricatedShare() async {
-        let tools = AgentTools(model: MobileModel(), canShare: { true })
+        let tools = AgentTools(model: MobileModel(), canShare: { true }, isSetUp: { true })
         let result = await tools.run(name: "music_share", arguments: [:], sessionID: nil)
         XCTAssertTrue(result.isError)
         XCTAssertEqual(result.text, "Nothing is playing. Provide a query for the song to share.")
     }
 
     func testMalformedRecipientCannotReachSongResolutionOrUpload() async {
-        let tools = AgentTools(model: MobileModel(), canShare: { true })
+        let tools = AgentTools(model: MobileModel(), canShare: { true }, isSetUp: { true })
         let result = await tools.run(name: "music_share", arguments: ["recipient": "Maya\nAnother person"], sessionID: nil)
         XCTAssertTrue(result.isError)
         XCTAssertEqual(result.text, ShareToolHandoff.ValidationError.invalidRecipient.localizedDescription)

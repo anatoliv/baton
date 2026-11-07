@@ -291,10 +291,21 @@ final class MCPAppToolsTests: XCTestCase {
     func testAMixtapeIsRefusedBeforeTheOwnerHasSharedOnce() async throws {
         do {
             _ = try await BatonMCPAppTools.shareMixtape(["song_ids": ["a", "b"], "title": "T", "confirm": true], MusicModel(),
-                                                        hasSharedBefore: false)
+                                                        isSetUp: true, hasSharedBefore: false)
             XCTFail("refused")
         } catch let error as BatonMCPToolError {
             XCTAssertEqual(error.message, SongSharing.consentRequiredMessage)
+        }
+    }
+
+    /// With no share server set up the tool refuses first, before consent, song lookup or upload.
+    func testAMixtapeIsRefusedWithoutAShareServer() async throws {
+        do {
+            _ = try await BatonMCPAppTools.shareMixtape(["song_ids": ["a", "b"], "title": "T", "confirm": true], MusicModel(),
+                                                        isSetUp: false, hasSharedBefore: true)
+            XCTFail("refused")
+        } catch let error as BatonMCPToolError {
+            XCTAssertEqual(error.message, SongSharing.notSetUpMessage)
         }
     }
 

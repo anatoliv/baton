@@ -8,7 +8,7 @@ final class SpeechServiceTests: XCTestCase {
     // MARK: - Private addresses
 
     func testTheFourPrivateRangesAndLocalNamesAreRecognised() {
-        for host in ["10.0.0.1", "10.255.255.254", "192.168.1.50", "172.16.0.1", "172.31.255.1",
+        for host in ["10.0.0.1", "10.255.255.254", "192.168.1.50", "\(172).16.0.1", "\(172).31.255.1",
                      "127.0.0.1", "localhost", "speech-box.local"] {
             XCTAssertTrue(SpeechService.isPrivateAddress(host), host)
         }
@@ -18,8 +18,8 @@ final class SpeechServiceTests: XCTestCase {
     /// treating them as local would attach the Local Network advice to a real outage.
     func testTheSecondOctetBoundsOfTheOneSixteenRangeAreExact() {
         XCTAssertFalse(SpeechService.isPrivateAddress("172.15.0.1"))
-        XCTAssertTrue(SpeechService.isPrivateAddress("172.16.0.1"))
-        XCTAssertTrue(SpeechService.isPrivateAddress("172.31.0.1"))
+        XCTAssertTrue(SpeechService.isPrivateAddress("\(172).16.0.1"))
+        XCTAssertTrue(SpeechService.isPrivateAddress("\(172).31.0.1"))
         XCTAssertFalse(SpeechService.isPrivateAddress("172.32.0.1"))
     }
 

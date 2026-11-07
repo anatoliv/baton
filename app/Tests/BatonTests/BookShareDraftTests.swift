@@ -165,7 +165,8 @@ final class BookShareDraftTests: XCTestCase {
         let book = URL(string: "https://batonmusic.app/b/\(id)#BAQEBAQEBAQEBAQEBAQEBA")!
         XCTAssertNil(BatonDeepLink(url: book))
         XCTAssertTrue(BatonDeepLink.isBrowserOnlyShare(book))
-        XCTAssertEqual(BatonDeepLink(url: URL(string: "https://batonmusic.app/m/\(id)")!), .mixtape(id: id, key: nil))
+        XCTAssertEqual(BatonDeepLink(url: URL(string: "https://batonmusic.app/m/\(id)")!),
+                       .mixtape(id: id, key: nil, origin: URL(string: "https://batonmusic.app")!))
     }
 }
 

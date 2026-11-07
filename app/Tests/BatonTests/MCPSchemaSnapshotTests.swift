@@ -1,5 +1,6 @@
 import XCTest
 @testable import Baton
+import BatonPlaybackKit
 import BatonSubsonicModels
 
 /// A schema snapshot of the MCP tool catalog, replacing the bare `names.count == N`
@@ -46,6 +47,7 @@ final class MCPSchemaSnapshotTests: XCTestCase {
         "music_build_mix", "music_seek", "music_set_repeat", "music_set_shuffle",
         "music_get_queue", "music_reorder_queue", "music_remove_from_queue", "music_play_next",
         "music_start_radio", "music_sleep_timer", "music_set_eq", "music_set_crossfade",
+        "sound_machine",
         "audio_suspend", "audio_resume", "speak_summary",
         "interpretation_devices", "interpretation_open", "interpretation_status",
         "interpretation_configure", "interpretation_cancel", "interpretation_close",
@@ -199,6 +201,29 @@ final class MCPSchemaSnapshotTests: XCTestCase {
         XCTAssertEqual(required(catalog()["music_set_volume"]!), ["percent"])
         XCTAssertEqual(required(catalog()["music_set_crossfade"]!), ["seconds"])
         XCTAssertEqual(required(catalog()["music_create_playlist"]!), ["name"])
+    }
+
+    /// `sound_machine` names every sound an agent may ask for, the recording-only ones
+    /// included, and says those may be missing from a build (
+    /// An internal task), and that `sound` also takes one of the person's own.
+    func testSoundMachineNamesEverySound() throws {
+        let tool = try XCTUnwrap(catalog()["sound_machine"])
+        XCTAssertEqual(required(tool), [])
+        XCTAssertEqual(Set(properties(tool).keys), ["action", "sound", "mix", "minutes", "until", "until_alarm"])
+        let sound = try XCTUnwrap(properties(tool)["sound"] as? [String: Any])
+        XCTAssertEqual(sound["type"] as? String, "string")
+        let described = sound["description"] as? String ?? ""
+        for name in ["white", "pink", "brown", "fan", "hairdryer", "dryer", "rain", "tent", "thunder", "ocean", "lake",
+                     "cave", "underwater", "stream", "waterfall", "shower", "fireplace", "forest", "frogs", "crickets",
+                     "summernight", "wind", "snowstorm", "chimes", "clock", "purr", "train", "intercity", "airplane"] {
+            XCTAssertTrue(described.contains(name), "sound lists \(name)")
+        }
+        XCTAssertEqual(SoundMachineSound.allCases.count, 29, "a new sound belongs in the list above")
+        // The person's own sounds go by name in the same field.
+        XCTAssertTrue(described.contains("the name of one of the person's own sounds"), described)
+        XCTAssertTrue(described.contains("custom_sounds"), described)
+        let summary = tool["description"] as? String ?? ""
+        XCTAssertTrue(summary.contains("airplane, cave, chimes, clock, crickets, dryer, forest, frogs, intercity, lake, purr, shower, snowstorm, summernight, tent, thunder, train, underwater, waterfall come from recordings"), summary)
     }
 }
 

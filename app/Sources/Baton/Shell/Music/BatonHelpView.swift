@@ -1,5 +1,6 @@
 import AppKit
 import BatonPlaybackKit
+import BatonSubsonicKit
 import MarkdownUI
 import SwiftUI
 
@@ -760,7 +761,9 @@ private struct CalloutBox: View {
 /// Help window.
 struct HelpMenuCommands: Commands {
     @Environment(\.openWindow) private var openWindow
-    @AppStorage("baton.help.requestedTopic") private var requestedTopic = ""
+    // Commands don't inherit a scene's `.defaultAppStorage`, so the store is named here or the
+    // write lands in `.standard`, the owner's real domain even in a probe.
+    @AppStorage("baton.help.requestedTopic", store: BatonStorage.defaults) private var requestedTopic = ""
 
     var body: some Commands {
         CommandGroup(replacing: .help) {

@@ -26,7 +26,7 @@ final class SettingsTransferHeaderTests: XCTestCase {
 
     /// What a receiving Mac ends up with: the export imported into a fresh preferences domain.
     private func importedServers(_ result: SettingsTransfer.ExportResult, passphrase: String? = nil) throws -> [NavidromeServerEntry] {
-        let receiverName = suiteName + ".receiver"
+        let receiverName = ThrowawayDefaults.name("transfer-headers-receiver")
         let receiver = try XCTUnwrap(UserDefaults(suiteName: receiverName))
         defer { UserDefaults().removePersistentDomain(forName: receiverName) }
         _ = try SettingsTransfer.applyImport(result.data, passphrase: passphrase, defaults: receiver,

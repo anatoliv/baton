@@ -35,7 +35,7 @@ final class ShareWireTests: XCTestCase {
         let id = Base64URL.encode(Data(repeating: 0xAB, count: 16))
         let key = ShareCrypto.newKey()
         let link = ShareLink(id: id, key: key)
-        let url = link.url()
+        let url = link.url(base: URL(string: "https://batonmusic.app")!)
         XCTAssertEqual(url.absoluteString, "https://batonmusic.app/s/\(id)#\(Base64URL.encode(key))")
         XCTAssertEqual(ShareLink(url: url), link)
     }

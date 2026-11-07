@@ -462,7 +462,7 @@ public final class RemoteCommandRouter {
         // Not armed when this reply is *itself* the result of an auto-pick:
         // one unattended action is what was asked for, a chain of them is not.
         var timer: Task<Void, Never>?
-        if armAutoPick {
+        if armAutoPick && !prompt.requiresExplicitSelection {
             let delay = autoPickDelay
             timer = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(delay))

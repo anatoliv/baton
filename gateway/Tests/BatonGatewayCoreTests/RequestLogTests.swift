@@ -198,6 +198,14 @@ final class RequestLogTests: XCTestCase {
         XCTAssertEqual(RequestLog.safePath("/v1/state"), "/v1/state")
     }
 
+    /// A push device's id is cut to the eight characters the push's own log uses
+    /// (specs/book-ready-push.md, decision 1), not written whole.
+    func testAPushDeviceIdIsShortenedBeforeItIsLogged() {
+        XCTAssertEqual(RequestLog.safePath("/v1/push/devices/11111111-2222-3333-4444-555555555555"),
+                       "/v1/push/devices/11111111")
+        XCTAssertEqual(RequestLog.safePath("/v1/push/devices/"), "/v1/push/devices/")
+    }
+
     /// One line per request is a format, and unvalidated input must not be able to break it —
     /// the same rule `caller` already applies to a User-Agent.
     func testAPathCannotBreakTheLineFormat() {

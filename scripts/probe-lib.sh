@@ -246,8 +246,14 @@ PY
 
 # Call one MCP tool on the probe and print the text it returned (for assertions).
 probe_mcp_tool() {   # $1 = suite, $2 = tool name
-  local file="$PROBE_SUPPORT_ROOT/$1/mcp.json"
-  /usr/bin/python3 - "$file" "$2" <<'PY2'
+  probe_mcp_call "$1" "$2" '{}'
+}
+
+# Call one MCP tool on the probe with JSON arguments and print the text it returned.
+probe_mcp_call() {   # $1 = suite, $2 = tool name, $3 = arguments as JSON (default {})
+  local file="$PROBE_SUPPORT_ROOT/$1/mcp.json" args="${3:-}"
+  [ -n "$args" ] || args='{}'
+  /usr/bin/python3 - "$file" "$2" "$args" <<'PY3'
 import json, subprocess, sys
 d = json.load(open(sys.argv[1]))
 cfg = 'header = "Authorization: Bearer %s"\n' % d["token"]
@@ -260,12 +266,12 @@ def call(body, sid=None, headers=False):
     return subprocess.run(args, input=cfg, capture_output=True, text=True).stdout
 init = call('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}', headers=True)
 sid = next((l.split(":", 1)[1].strip() for l in init.splitlines() if l.lower().startswith("mcp-session-id:")), None)
-body = call(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": sys.argv[2], "arguments": {}}}), sid)
+body = call(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": sys.argv[2], "arguments": json.loads(sys.argv[3])}}), sid)
 try:
     print(json.loads(body)["result"]["content"][0]["text"])
 except Exception:
     print(body)
-PY2
+PY3
 }
 
 # Sheets currently attached to the probe's windows (a SwiftUI .alert on macOS is a sheet).

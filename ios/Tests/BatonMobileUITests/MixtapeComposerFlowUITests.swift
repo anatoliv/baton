@@ -250,11 +250,13 @@ final class MixtapeComposerFlowUITests: XCTestCase {
     }
     private func uiReady() {
         XCTAssertTrue(mixtapeSheet.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["incomingMixtape.title"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["Ordered Fixture"].waitForExistence(timeout: 15))
+        uiCapture("mixtape-player-layout")
+        if !app.buttons["incomingMixtape.track.0"].exists { app.buttons["Up Next"].tap() }
+        if !app.buttons["incomingMixtape.browser"].exists { app.buttons["Sharing details"].tap() }
         XCTAssertTrue(app.buttons["incomingMixtape.play"].waitForExistence(timeout: 15))
-        XCTAssertEqual(app.staticTexts["incomingMixtape.title"].label, "Ordered Fixture")
-        XCTAssertTrue(app.buttons["incomingMixtape.track.0"].label.contains("1. Mixtape Fixture C"))
-        XCTAssertTrue(app.buttons["incomingMixtape.track.1"].label.contains("2. Mixtape Fixture A"))
+        XCTAssertTrue(app.buttons["incomingMixtape.track.0"].label.contains("Mixtape Fixture C"))
+        XCTAssertTrue(app.buttons["incomingMixtape.track.1"].label.contains("Mixtape Fixture A"))
         XCTAssertEqual(app.buttons["incomingMixtape.play"].label, "Play")
         XCTAssertEqual(app.buttons["incomingMixtape.browser"].label, "Open in browser")
     }
@@ -263,14 +265,14 @@ final class MixtapeComposerFlowUITests: XCTestCase {
         pixels.lifetime = .keepAlways; add(pixels)
     }
     private func uiClose() {
-        app.navigationBars["Shared mixtape"].buttons["Done"].tap()
+        app.buttons["incomingPlayer.close"].tap()
         XCTAssertTrue(mixtapeSheet.waitForNonExistence(timeout: 10))
     }
     private func uiFailure(_ text: String) {
         let failure = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
             "incomingMixtape.failure", text)).firstMatch
         XCTAssertTrue(failure.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.staticTexts["incomingMixtape.title"].exists)
+        XCTAssertFalse(app.navigationBars["Ordered Fixture"].exists)
         XCTAssertFalse(app.buttons["incomingMixtape.play"].exists)
     }
     private func sharedLinks() {
@@ -303,20 +305,21 @@ final class MixtapeComposerFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["incomingMixtape.next"].isEnabled)
         app.buttons["incomingMixtape.track.0"].tap()
         app.buttons["incomingMixtape.play"].tap()
-        let advancing = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label MATCHES %@",
-            "incomingMixtape.clock", "[1-9][0-9]* / [0-9]+ seconds")).firstMatch
+        let advancing = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label != %@",
+            "incomingMixtape.elapsed", "0:00")).firstMatch
         XCTAssertTrue(advancing.waitForExistence(timeout: 15), "The real AV playback clock must move")
         XCTAssertEqual(app.buttons["incomingMixtape.play"].label, "Pause")
         app.buttons["incomingMixtape.play"].tap()
-        let stopped = app.staticTexts["incomingMixtape.clock"].label
-        try await Task.sleep(for: .seconds(1)); XCTAssertEqual(app.staticTexts["incomingMixtape.clock"].label, stopped)
-        XCTAssertEqual(app.sliders["incomingMixtape.seek"].label, "Track position")
+        let stopped = app.staticTexts["incomingMixtape.elapsed"].label
+        try await Task.sleep(for: .seconds(1)); XCTAssertEqual(app.staticTexts["incomingMixtape.elapsed"].label, stopped)
+        XCTAssertEqual(app.sliders["incomingMixtape.seek"].label, "Playback position")
         app.sliders["incomingMixtape.seek"].adjust(toNormalizedSliderPosition: 0.25)
         uiCapture("mixtape-real-controls-accessible")
         app.buttons["incomingMixtape.play"].tap()
         XCUIDevice.shared.press(.home); app.activate(); uiReady()
-        XCTAssertFalse(app.staticTexts["incomingMixtape.clock"].exists,
+        XCTAssertFalse(app.sliders["incomingMixtape.seek"].isEnabled,
             "Backgrounding must evict the plaintext track before a new explicit Play")
+        XCTAssertEqual(app.staticTexts["incomingMixtape.elapsed"].label, "0:00")
         try await uiDeliver("wrong")
         uiFailure("This mixtape could not be opened. Ask your friend to share it again.")
         uiCapture("mixtape-authentication-failure-clears-content")
@@ -340,8 +343,9 @@ final class MixtapeComposerFlowUITests: XCTestCase {
         let receiver = try ShareMixtapeReceiver(base: base)
         let initial = try await receiver.details(invitation)
         try await uiDeliver("ready"); uiReady(); app.buttons["incomingMixtape.play"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 25),
+        XCTAssertTrue(app.buttons["Send a reaction"].waitForExistence(timeout: 25),
             "Finishing a real short fixture track must unlock the actual reaction UI")
+        app.buttons["Send a reaction"].tap()
         app.buttons["Send"].tap()
         XCTAssertTrue(app.staticTexts["incomingMixtape.sent"].waitForExistence(timeout: 15))
         uiClose(); sharedLinks()

@@ -163,7 +163,7 @@ class OriginTests(unittest.TestCase):
             if script == "scripts/publish-site.sh":
                 # Routing: one binding read and one request per host. Gate: another binding read
                 # and two requests per host.
-                self.assertEqual(len(recorded), 8 if binding else 2)
+                self.assertEqual(len(recorded), 5 if binding else 2)
             self.assertTrue(all("docker inspect" in row[-1] or "curl " in row[-1] for row in recorded))
             return out, recorded
 
@@ -173,14 +173,14 @@ class OriginTests(unittest.TestCase):
     def test_edge_gate_refusing_a_forged_address_passes(self):
         out, calls = self.probe()
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(out.stdout.count("the edge gate is on"), 2)
+        self.assertEqual(out.stdout.count("the edge gate is on"), 1)
         gate = self.gate_calls(calls)
-        self.assertEqual(len(gate), 4)
+        self.assertEqual(len(gate), 2)
         forged = [command for command in gate if "CF-Connecting-IP" in command]
-        self.assertEqual(len(forged), 2, "one forged request per host")
+        self.assertEqual(len(forged), 1, "one forged request for the canonical host")
         self.assertTrue(all("CF-Connecting-IP: 192.0.2.1" in command for command in forged))
         self.assertTrue(all("--resolve 'batonmusic.app:443:192.0.2.10'" in command
-                            or "--resolve 'baton.tonebox.io:443:192.0.2.10'" in command for command in gate))
+ for command in gate))
         self.assertFalse(any("X-Edge-Auth" in command or "edge-auth" in command for command in gate),
                          "the probe never carries or reads the gate's secret")
 
@@ -227,12 +227,12 @@ class OriginTests(unittest.TestCase):
             self.assertNotIn("GUARD_PASSED", out.stdout)
             self.assertIn("proxy_net on stub-host is", out.stderr)
 
-    def test_published_binding_and_both_hosts(self):
+    def test_published_binding_and_canonical_host(self):
         out, calls = self.probe()
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(out.stdout.count("is served through the edge"), 2)
+        self.assertEqual(out.stdout.count("is served through the edge"), 1)
         self.assertIn("batonmusic.app:443:192.0.2.10", calls[1][-1])
-        self.assertIn("baton.tonebox.io:443:192.0.2.10", calls[2][-1])
+        self.assertFalse(any("baton.tonebox.io" in str(call) for call in calls))
 
     def test_wrong_page_is_rejected_despite_200(self):
         out, _ = self.probe("NPM welcome page\nBATON_SITE_STATUS:200")

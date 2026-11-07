@@ -24,7 +24,7 @@ final class SharedMixtapeModelTests: XCTestCase {
         let path = try XCTUnwrap(configured)
         let fixture = try MixtapeRealMediaFixture.load(from: URL(fileURLWithPath: path))
         let transport = MixtapeRealMediaTransport(fixture: fixture)
-        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(transport: transport))
+        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(base: URL(string: "https://batonmusic.app")!, transport: transport))
         defer { model.clear() }
         let clock = ContinuousClock(), deadline = clock.now.advanced(by: .seconds(120))
         func waitFor(_ message: String, timeout: Duration = .seconds(5), _ predicate: () async -> Bool) async throws {
@@ -128,7 +128,7 @@ final class SharedMixtapeModelTests: XCTestCase {
     }
     func testOpeningAndSelectingOrderedManifestDoesNotAdmitOrFetchAudio() async throws {
         let fixture = try fixture(), transport = MixtapeModelTransport(share: fixture.publicShare, blobs: fixture.blobs)
-        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(transport: transport))
+        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(base: URL(string: "https://batonmusic.app")!, transport: transport))
         await model.load(.init(id: fixture.containerID, key: Base64URL.decode(fixture.rootKey), kind: .mixtape))
         XCTAssertEqual(model.state, .ready)
         XCTAssertEqual(model.manifest?.tracks.map(\.metadata.title), ["Ordered Second", "Ordered First"])
@@ -140,7 +140,7 @@ final class SharedMixtapeModelTests: XCTestCase {
     }
     func testLateAuthenticatedManifestCannotReviveClosedPresentation() async throws {
         let fixture = try fixture(), transport = MixtapeModelTransport(share: fixture.publicShare, blobs: fixture.blobs, pause: "details")
-        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(transport: transport))
+        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(base: URL(string: "https://batonmusic.app")!, transport: transport))
         let load = Task { await model.load(.init(id: fixture.containerID, key: Base64URL.decode(fixture.rootKey), kind: .mixtape)) }
         await transport.waitForPause(); model.clear(); await transport.release(); await load.value
         XCTAssertNil(model.manifest); XCTAssertNil(model.metadata); XCTAssertFalse(model.isPlaying)
@@ -148,7 +148,7 @@ final class SharedMixtapeModelTests: XCTestCase {
     }
     func testLateAudioCannotRestoreSupersededTrackAndDoesNotReadmit() async throws {
         let fixture = try fixture(), transport = MixtapeModelTransport(share: fixture.publicShare, blobs: fixture.blobs, pause: "audio")
-        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(transport: transport))
+        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(base: URL(string: "https://batonmusic.app")!, transport: transport))
         await model.load(.init(id: fixture.containerID, key: Base64URL.decode(fixture.rootKey), kind: .mixtape))
         let play = Task { await model.togglePlayback(pauseLibrary: {}, audioSession: .unmanaged) }
         await transport.waitForPause()
@@ -160,7 +160,7 @@ final class SharedMixtapeModelTests: XCTestCase {
     }
     func testCanceledAdmissionCannotSpendAnotherPlayWithoutConfirmation() async throws {
         let fixture = try fixture(), transport = MixtapeModelTransport(share: fixture.publicShare, blobs: fixture.blobs, pause: "admission", failAudio: true)
-        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(transport: transport))
+        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(base: URL(string: "https://batonmusic.app")!, transport: transport))
         await model.load(.init(id: fixture.containerID, key: Base64URL.decode(fixture.rootKey), kind: .mixtape))
         let play = Task { await model.togglePlayback(pauseLibrary: {}, audioSession: .unmanaged) }
         await transport.waitForPause()
@@ -180,7 +180,7 @@ final class SharedMixtapeModelTests: XCTestCase {
     }
     func testUnknownDeliveryRemainsChargedAndRenewalNeedsExplicitConfirmation() async throws {
         let fixture = try fixture(), transport = MixtapeModelTransport(share: fixture.publicShare, blobs: fixture.blobs, failAudio: true)
-        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(transport: transport))
+        let model = SharedMixtapeModel(client: try ShareMixtapeReceiver(base: URL(string: "https://batonmusic.app")!, transport: transport))
         await model.load(.init(id: fixture.containerID, key: Base64URL.decode(fixture.rootKey), kind: .mixtape))
         for _ in 0..<2 { await model.togglePlayback(pauseLibrary: {}, audioSession: .unmanaged) }
         await model.togglePlayback(pauseLibrary: {}, audioSession: .unmanaged)

@@ -208,15 +208,17 @@ private struct ReactionPushOwnerListScreen: View {
 }
 
 /// iOS has no speech-notification delegate; macOS routes through its existing one instead.
-final class ReactionPushNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+/// On the main actor with the phone's `BatonNotificationDelegate`, which calls it.
+@MainActor
+final class ReactionPushNotificationDelegate: NSObject, @preconcurrency UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         guard ReactionPushNotifications.routeData(notification.request.content.userInfo) != nil else { return [] }
-        return await ReactionPushNotifications.shared.optedIn ? [.banner] : []
+        return ReactionPushNotifications.shared.optedIn ? [.banner] : []
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               let data = ReactionPushNotifications.routeData(response.notification.request.content.userInfo) else { return }
-        await ReactionPushNotifications.shared.handleOwnerRoute(data)
+        ReactionPushNotifications.shared.handleOwnerRoute(data)
     }
 }

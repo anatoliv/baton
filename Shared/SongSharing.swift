@@ -10,6 +10,27 @@ import UniformTypeIdentifiers
 import UIKit
 #endif
 
+/// Where the share server address is set, for messages that send the person there. On the Mac
+/// it is the Sharing section of the About pane; on the iPhone, the Share Server row in Settings'
+/// Sharing section. A Settings path that does not exist sends the person looking for nothing.
+enum ShareServerLocation {
+    #if os(macOS)
+    static let path = "Settings → About → Sharing"
+    #else
+    static let path = "Settings → Sharing → Share Server"
+    #endif
+}
+
+/// Where Shared Links is, for the hint after a link is made. It is not in the same place on the
+/// two apps, and a Settings path that does not exist sends the person looking for nothing.
+enum SharedLinksLocation {
+    #if os(macOS)
+    static let path = "Settings → About → Sharing → Show Shared Links…"
+    #else
+    static let path = "Settings → Sharing → Shared Links"
+    #endif
+}
+
 /// Sharing a song with someone outside the LAN (docs/plan-song-sharing.md, specs/song-sharing.md).
 ///
 /// One object for both apps, because everything here is the same on both: fetch the song from
@@ -34,6 +55,14 @@ final class SongSharing {
     /// `music_share` refuses until it is, so an agent can never be the first to send a song out.
     static let disclosureKey = "baton.share.disclosureSeen"
     static let consentRequiredMessage = "Share a song once from Baton itself first (Share… in any song's menu), so the owner has seen where a shared song goes. After that, this tool can create links."
+
+    /// The share server, set up under Settings, Sharing (specs/self-hosted-services-gating.md,
+    /// section 4). Empty by default: Baton has no share server of its own to offer, and with
+    /// none set every share entry point refuses before any request. Synced between the user's
+    /// devices like the Baton server address (`PreferenceSync.syncedKeys`).
+    nonisolated static let serverKey = "baton.share.serverURL"
+    /// What an agent tool says when sharing is not set up. No request has been made.
+    static let notSetUpMessage = "Sharing isn't set up. It needs a share server of your own: the owner enters its address in \(ShareServerLocation.path). Nothing was uploaded."
 
     private(set) var ledger: ShareLedger
     private(set) var isRefreshing = false
@@ -79,32 +108,62 @@ final class SongSharing {
     #endif
 
     private let ledgerURL: URL
-    private let base: URL
+    /// A test's fixed server; nil reads the setting each time, so a change in Settings (or from
+    /// another device) applies to the next share without a relaunch.
+    private let fixedServer: URL?
+    private let defaults: UserDefaults
 
-    init(ledgerURL: URL = SongSharing.defaultLedgerURL, base: URL = SongSharing.defaultBase) {
+    init(ledgerURL: URL = SongSharing.defaultLedgerURL, base: URL? = nil,
+         defaults: UserDefaults = BatonStorage.defaults) {
         self.ledgerURL = ledgerURL
-        self.base = base
+        fixedServer = base
+        self.defaults = defaults
         ledger = ShareLedger.load(from: ledgerURL)
+
     }
 
-    /// A development probe can use a throwaway local service. Ordinary launches always use
-    /// the public service, even if a test variable accidentally remains in the environment.
-    nonisolated static var defaultBase: URL {
+    /// The share server this install shares through, or nil when sharing is not set up.
+    var server: URL? { fixedServer ?? Self.configuredServer(defaults: defaults) }
+    /// Whether sharing is set up. Every share sheet and agent tool asks this first.
+    var isSetUp: Bool { server != nil }
+
+    /// The share server from Settings, Sharing. A DEBUG probe instance may name a throwaway
+    /// loopback service instead (`probeBase`); a Release build reads only the setting.
+    nonisolated static func configuredServer(defaults: UserDefaults = BatonStorage.defaults) -> URL? {
         #if DEBUG
-        probeBase(isProbe: BatonStorage.isProbe, environment: ProcessInfo.processInfo.environment)
-        #else
-        ShareLink.defaultBase
+        if let probe = probeBase(isProbe: BatonStorage.isProbe, environment: ProcessInfo.processInfo.environment) {
+            return probe
+        }
         #endif
+        return ShareServer.address(defaults.string(forKey: serverKey) ?? "")
     }
 
-    nonisolated static func probeBase(isProbe: Bool, environment: [String: String]) -> URL {
+    /// A development probe's loopback share service, or nil. Never read in Release.
+    nonisolated static func probeBase(isProbe: Bool, environment: [String: String]) -> URL? {
         guard isProbe, let raw = environment["baton.share.baseURL"],
               let url = URL(string: raw), url.scheme == "http",
               let host = url.host, ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host),
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               url.path.isEmpty || url.path == "/"
-        else { return ShareLink.defaultBase }
+        else { return nil }
         return url
+    }
+
+    /// Stores what a typed address names, or clears the setting for an empty one. False, and
+    /// nothing stored, for an address that is not an HTTPS origin.
+    @discardableResult
+    static func setServer(_ text: String, defaults: UserDefaults = BatonStorage.defaults) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { defaults.removeObject(forKey: serverKey); return true }
+        guard let address = ShareServer.address(trimmed) else { return false }
+        defaults.set(address.absoluteString, forKey: serverKey)
+        return true
+    }
+
+    /// The server a received link is fetched from: its own, or for a `baton://` link (which
+    /// names none) the user's share server. Nil when neither exists.
+    nonisolated static func receiveBase(for invitation: ShareInvitation) -> URL? {
+        invitation.origin ?? configuredServer()
     }
 
     /// `Application Support/Baton/SongShares.json`, beside the app's other stores, or in a
@@ -176,6 +235,8 @@ final class SongSharing {
     func share(_ song: NavidromeSong, options: Options, coverArtURL: URL?,
                onBackgroundUploadHandOff: (@MainActor () -> Void)? = nil) async throws -> ShareLedger.Record {
         defer { stage = nil }
+        // No share server, no request: not the config, not App Attest, not the install secret.
+        guard isSetUp else { throw SongShareError.notSetUp }
         do {
             let record = try await perform(song, options: options, coverArtURL: coverArtURL,
                                            onBackgroundUploadHandOff: onBackgroundUploadHandOff)
@@ -221,7 +282,7 @@ final class SongSharing {
         stage = .preparing
         let peaks = await WaveformExtractor.bars(forSongID: "share-\(song.id)", url: file, count: 200)
             .map { SharePresentation.peaks($0, count: 200) } ?? []
-        let artwork = await artworkBytes(coverArtURL)
+        let artwork = await Self.artworkBytes(coverArtURL)
         let image = artwork.flatMap(Self.platformImage)
         let accent = image.map { Self.hex(ArtworkColorExtractor.palette(from: $0).uiAccent) }
         let from = options.from.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -286,6 +347,7 @@ final class SongSharing {
                       onBackgroundUploadHandOff: (@MainActor () -> Void)? = nil,
                       onStaged: (@MainActor (UUID) -> Void)? = nil) async throws -> ShareLedger.Record {
         defer { stage = nil }
+        guard isSetUp else { throw SongShareError.notSetUp }
         guard (2...12).contains(songs.count), Set(songs.map(\.id)).count == songs.count,
               songs.allSatisfy({ !$0.isLocalOnly && ($0.duration ?? 0) > 0 }) else {
             throw SongShareError.other("Choose 2 to 12 server tracks, up to 20 minutes in total.")
@@ -340,7 +402,7 @@ final class SongSharing {
         return try await backgroundUploader.enqueue(prepared, client: client, songIDs: songIDs,
             attestationPolicy: config.appAttest, onHandOff: onBackgroundUploadHandOff, onStaged: onStaged)
         #else
-        let job = try mixtapeStore.stage(prepared, base: base, songIDs: songIDs)
+        let job = try mixtapeStore.stage(prepared, base: client.base, songIDs: songIDs)
         onStaged?(job.id)
         let record = try await mixtapeUploader.resume(job.id, client: client) { fraction in
             Task { @MainActor in self.stage = .uploading(fraction) }
@@ -358,6 +420,7 @@ final class SongSharing {
                    onBackgroundUploadHandOff: (@MainActor () -> Void)? = nil,
                    onStaged: (@MainActor (UUID) -> Void)? = nil) async throws -> ShareLedger.Record {
         defer { stage = nil }
+        guard isSetUp else { throw SongShareError.notSetUp }
         do {
             let record = try await performBook(book, chapters: selected, options: options,
                                                onBackgroundUploadHandOff: onBackgroundUploadHandOff, onStaged: onStaged)
@@ -541,6 +604,7 @@ final class SongSharing {
     func shareWholeBook(_ book: BookShareDraft, options: Options,
                         onStaged: (@MainActor (URL) -> Void)? = nil) async throws -> ShareLedger.Record {
         defer { stage = nil }
+        guard isSetUp else { throw SongShareError.notSetUp }
         return try await reportingBookFailures {
             try await self.performWholeBook(book, options: options, onStaged: onStaged)
         }
@@ -783,6 +847,7 @@ final class SongSharing {
     func shareCollection(kind: ShareCollectionKind, title: String, artist: String, songs: [NavidromeSong], cover: Data?,
                          options: Options, onStaged: (@MainActor (URL) -> Void)? = nil) async throws -> ShareLedger.Record {
         defer { stage = nil }
+        guard isSetUp else { throw SongShareError.notSetUp }
         return try await reportingBookFailures(collection: true) {
             try await self.performCollection(kind: kind, title: title, artist: artist, songs: songs, cover: cover,
                                              options: options, onStaged: onStaged)
@@ -1013,41 +1078,64 @@ final class SongSharing {
         return file
     }
 
-    /// Cover bytes the service will take as they are: JPEG or PNG within the art limit. A WebP
-    /// cover, or a huge one, is left off rather than re-encoded; the page has a placeholder.
-    private func artworkBytes(_ url: URL?) async -> Data? {
+    /// Resolve the single-song composer's artwork in one place for both apps and tools.
+    nonisolated static func artworkURL(for song: NavidromeSong,
+                                      resolve: (String, Int) -> URL?) -> URL? {
+        song.artworkURL ?? resolve(song.coverArtID ?? song.albumID ?? song.id, 600)
+    }
+
+    /// Keep web-safe covers within the service limit; convert other decodable images or
+    /// oversized originals using the same bounded encoder as collection covers.
+    nonisolated static func artworkBytes(_ url: URL?) async -> Data? {
         guard let url else { return nil }
         let (data, _) = await ArtworkCache.fetchBytes(for: url)
-        guard let data, data.count <= ShareLimits.standard.maxArtBytes else { return nil }
+        guard let data else { return nil }
         let head = [UInt8](data.prefix(8))
         let isJPEG = head.starts(with: [0xFF, 0xD8, 0xFF])
         let isPNG = head.starts(with: [0x89, 0x50, 0x4E, 0x47])
-        return isJPEG || isPNG ? data : nil
+        if (isJPEG || isPNG), data.count <= ShareLimits.standard.maxArtBytes { return data }
+        return await Task.detached(priority: .utility) {
+            ShareCollectionCover.jpeg(data, maxBytes: ShareLimits.standard.maxArtBytes)
+        }.value
     }
 
     // MARK: - Shared Links
 
+    /// Asks each server this device's links live on about its own links (`ShareLedger.origins`),
+    /// whatever share server is set now, so links made before the setting existed stay listed,
+    /// counted and revocable. One server failing does not keep the others from refreshing.
     func refresh() async {
         guard !ledger.records.isEmpty else { return }
         isRefreshing = true
         defer { isRefreshing = false }
-        do {
-            ledger.merge(try await client().list())
-            if ledger.records.contains(where: { $0.containerKind == .mixtape }) { ledger.mergeMixtapes(try await client().listMixtapes()) }
-            if ledger.records.contains(where: { $0.containerKind == .book }) { ledger.mergeBooks(try await client().listBooks()) }
-            refreshError = nil
-            save()
-        } catch {
-            refreshError = SongShareError(error).errorDescription
+        var failure: Error?
+        for origin in ledger.origins {
+            do {
+                let client = try managementClient(for: origin)
+                let mine = ledger.records.filter { $0.origin == origin }
+                ledger.merge(try await client.list(), origin: origin)
+                if mine.contains(where: { $0.containerKind == .mixtape }) {
+                    ledger.mergeMixtapes(try await client.listMixtapes(), origin: origin)
+                }
+                if mine.contains(where: { $0.containerKind == .book }) {
+                    ledger.mergeBooks(try await client.listBooks(), origin: origin)
+                }
+            } catch {
+                failure = failure ?? error
+            }
         }
+        refreshError = failure.map { SongShareError($0).errorDescription ?? "Shared Links couldn't refresh." }
+        save()
     }
 
+    /// Revokes a link on the server that made it.
     func revoke(_ id: String, kind: ShareInvitation.Kind = .song) async throws {
         do {
+            let client = try managementClient(for: origin(of: id, kind: kind))
             switch kind {
-            case .mixtape: try await client().revokeMixtape(id)
-            case .book: try await client().revokeBook(id)
-            case .song: try await client().revoke(id)
+            case .mixtape: try await client.revokeMixtape(id)
+            case .book: try await client.revokeBook(id)
+            case .song: try await client.revoke(id)
             }
         } catch {
             throw SongShareError(error)
@@ -1055,17 +1143,34 @@ final class SongSharing {
         await refresh()
     }
 
+    /// Extends a link on the server that made it.
     func extend(_ id: String, bySeconds seconds: Int = 604_800, kind: ShareInvitation.Kind = .song) async throws {
         do {
+            let origin = origin(of: id, kind: kind)
+            let client = try managementClient(for: origin)
             switch kind {
-            case .mixtape: ledger.updateMixtape(try await client().extendMixtape(id, bySeconds: seconds))
-            case .book: ledger.updateBook(try await client().extendBook(id, bySeconds: seconds))
-            case .song: ledger.update(try await client().extend(id, bySeconds: seconds))
+            case .mixtape: ledger.updateMixtape(try await client.extendMixtape(id, bySeconds: seconds), origin: origin)
+            case .book: ledger.updateBook(try await client.extendBook(id, bySeconds: seconds), origin: origin)
+            case .song: ledger.update(try await client.extend(id, bySeconds: seconds), origin: origin)
             }
             save()
         } catch {
             throw SongShareError(error)
         }
+    }
+
+    private func origin(of id: String, kind: ShareInvitation.Kind) -> URL? {
+        ledger.records.first { $0.id == id && $0.containerKind == kind }?.origin
+    }
+
+    /// A client for a link's own server. The install secret goes back only to a server it was
+    /// already used with (the link exists because it was), and is never created here.
+    func managementClient(for origin: URL?) throws -> ShareClient {
+        guard let base = origin ?? server, ShareServer.isUsableBase(base) else { throw SongShareError.notSetUp }
+        guard let secret = NavidromeKeychain.secret(account: Self.secretAccount), !secret.isEmpty else {
+            throw SongShareError.keychain
+        }
+        return ShareClient(base: base, secret: secret)
     }
 
     /// Removes an ended share from this device's list. The server keeps only counters by then.
@@ -1078,12 +1183,16 @@ final class SongSharing {
 
     /// Registration never creates an installation secret as a side effect.
     func existingClientForReactionPush() -> ShareClient? {
-        guard let secret = NavidromeKeychain.secret(account: Self.secretAccount), !secret.isEmpty else { return nil }
+        guard let base = server,
+              let secret = NavidromeKeychain.secret(account: Self.secretAccount), !secret.isEmpty else { return nil }
         return ShareClient(base: base, secret: secret)
     }
 
-    /// The client, creating this install's secret on first use.
+    /// The client for the share server, creating this install's secret on first use. Throws
+    /// `notSetUp`, before any secret or request, when no share server is set: every share
+    /// path, the service's config and App Attest all start here.
     func client() throws -> ShareClient {
+        guard let base = server else { throw SongShareError.notSetUp }
         if let secret = NavidromeKeychain.secret(account: Self.secretAccount), !secret.isEmpty {
             return ShareClient(base: base, secret: secret)
         }
@@ -1237,6 +1346,8 @@ struct ShareCardView: View {
 enum SongShareError: LocalizedError, Equatable {
     case notConnected, notOnServer, unknownLength, tooLong, tooLarge, fetchFailed, transcodeFailed
     case paused, busy, rateLimited, keychain
+    /// No share server is set up (Settings, Sharing). Raised before any request.
+    case notSetUp
     case service(String)
     case other(String)
     /// A whole book that could not be prepared as one link.
@@ -1255,7 +1366,7 @@ enum SongShareError: LocalizedError, Equatable {
             default: self = .service(message)
             }
         case .transport:
-            self = .other("Couldn't reach Baton's share service. Check your connection and try again.")
+            self = .other("Couldn't reach your share server. Check your connection and the address in \(ShareServerLocation.path).")
         case let .unexpected(status):
             self = .other("The share service answered unexpectedly (\(status)).")
         }
@@ -1280,6 +1391,7 @@ enum SongShareError: LocalizedError, Equatable {
         case .busy: "Sharing is busy right now. Try again later."
         case .rateLimited: "That's a lot of sharing for one day. Try again tomorrow."
         case .keychain: "Couldn't save this device's sharing key to the Keychain."
+        case .notSetUp: "Sharing needs a share server of your own. Set one up in \(ShareServerLocation.path)."
         case let .service(message), let .other(message): message
         case let .book(failure): Self.message(failure)
         case let .collection(failure): Self.collectionMessage(failure)
@@ -1329,7 +1441,7 @@ enum SongShareError: LocalizedError, Equatable {
                  .manifestTooLarge, .requestTooLarge: "too_large"
             default: "other"
             }
-        case .notConnected, .notOnServer, .unknownLength, .paused, .busy, .rateLimited, .service: nil
+        case .notConnected, .notOnServer, .unknownLength, .paused, .busy, .rateLimited, .service, .notSetUp: nil
         }
     }
 }

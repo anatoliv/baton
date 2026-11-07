@@ -21,13 +21,13 @@
 <meta name="color-scheme" content="light dark">
 <title>{{DOC_TITLE}}</title>{{OG_TAGS}}
 <link rel="icon" href="/b/_/icon.svg?v={{V}}"><link rel="stylesheet" href="/b/_/book.css?v={{V}}">
-<script type="module" src="/b/_/book.mjs?v={{V}}"></script></head>
+<script type="module" src="/b/_/book.mjs?v={{V}}"></script><link rel="stylesheet" href="/b/_/receiver.css?v={{V}}"></head>
 <body data-state="{{STATE}}"><script type="application/json" id="book-data">{{DATA}}</script>
 <main>
 <header class="head">
 <div class="cover" aria-hidden="true"><svg viewBox="73 105 820 820" focusable="false"><path d="M488 650V208C488 201 493 199 500 204C539 231 599 276 635 322C682 382 686 445 649 498C655 445 638 405 604 373C587 356 565 340 541 328V635Z"/><ellipse cx="414" cy="648" rx="137" ry="96" transform="rotate(-20 414 648)"/><path class="sweep" d="M302 786Q410 840 518 786"/></svg></div>
 <div class="head-text"><p class="kicker">Baton book</p><h1 id="title">{{HEADLINE}}</h1><p id="byline">{{SUBLINE}}</p>
-<p id="from" hidden></p><p id="note" hidden></p>
+
 <p id="chips" class="chips" hidden><span id="length" class="chip"></span><span id="ends" class="chip" hidden></span><span id="listeners" class="chip" hidden></span></p></div>
 </header>
 <p id="status" role="status" aria-live="polite"></p>
@@ -47,6 +47,6 @@
 <section id="readalong" class="readalong" hidden aria-labelledby="readalong-label"><p id="readalong-label" class="section-label">Read along</p><p id="paragraph" class="paragraph"></p></section>
 <ol id="chapters" class="chapters" aria-label="Chapters"></ol>
 <div id="reactions" class="reactions" role="group" aria-labelledby="react-label"><span id="react-label" class="react-label">React</span><span id="reaction-status" class="react-status" role="status"></span></div>
-</section><noscript><p class="noscript">JavaScript is needed to unlock and listen to this book.</p></noscript>
+</section><div class="share-note"><p id="from" hidden></p><p id="note" hidden></p></div><noscript><p class="noscript">JavaScript is needed to unlock and listen to this book.</p></noscript>
 <footer><span class="listen-note">Starting to listen uses one of this link’s listeners, for as long as the link lasts. </span>Made with <a href="https://batonmusic.app">Baton</a></footer>
 </main></body></html>

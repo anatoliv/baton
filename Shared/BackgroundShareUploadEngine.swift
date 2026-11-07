@@ -244,7 +244,7 @@ final class BackgroundShareUploadEngine: NSObject {
             return record
         }
         guard let job = jobs[id], job.isMixtape else { throw Failure.upload }
-        if !job.hasCreated { await recoverCreate(id) }
+        if !job.hasCreated { await recoverCreate(id, refreshAttestation: true) }
         return try await withCheckedThrowingContinuation { continuation in
             waiters.removeValue(forKey: id)?.resume(throwing: Failure.upload)
             waiters[id] = continuation
@@ -264,7 +264,7 @@ final class BackgroundShareUploadEngine: NSObject {
         if createWaiters.isEmpty { creating = false }
         else { createWaiters.removeFirst().resume() }
     }
-    private func recoverCreate(_ id: UUID) async {
+    private func recoverCreate(_ id: UUID, refreshAttestation: Bool = false) async {
         await acquireCreate()
         defer { releaseCreate() }
         if var job = jobs[id], job.isMixtape, !job.hasCreated, let body = job.createBody,
@@ -273,7 +273,22 @@ final class BackgroundShareUploadEngine: NSObject {
             defer { foreground.finishTasksAndInvalidate() }
             do {
                 let client = ShareClient(base: job.base, secret: secret, session: foreground)
-                try store.attach(try await client.createMixtape(body: body, proof: job.createProof), to: &job)
+                let created: CreateMixtapeResponse
+                do {
+                    // Replay first: the service may already have made the container.
+                    created = try await client.createMixtape(body: body, proof: job.createProof)
+                } catch let ShareClient.Failure.service(_, code, _) where code == "app_attest_invalid" && job.createProof != nil && refreshAttestation {
+                    // Only an explicit Retry may ask Apple again. Launch/background restore
+                    // keeps the original proof and never enrolls or silently downgrades.
+                    let config = try await client.mixtapeConfiguration()
+                    guard config.enabled, config.mixtapes == 1, let policy = config.appAttest,
+                          let fresh = try await appAttest.proof(client: client, policy: policy, body: body,
+                              requestID: UUID().uuidString, path: "/v1/share/mixtapes") else { return }
+                    job.createProof = fresh
+                    try store.save(job); jobs[id] = job
+                    created = try await client.createMixtape(body: body, proof: fresh)
+                }
+                try store.attach(created, to: &job)
                 jobs[id] = job; onCreated?(); schedule(id)
             } catch { /* Preserve stable container identity/body/key for a later foreground retry. */ }
             return

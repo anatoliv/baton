@@ -2,6 +2,7 @@ import BatonSubsonicModels
 import Foundation
 import BatonSubsonicKit
 import AVFoundation
+import Observation
 import XCTest
 @testable import BatonPlaybackKit
 
@@ -523,6 +524,66 @@ final class ClippingReconcileTests: XCTestCase {
             .appendingPathComponent("clip-\(UUID().uuidString).m4a")
         try Data(repeating: 0x41, count: 256).write(to: url)
         return url
+    }
+
+    /// Preference sync writes defaults directly. A book-only ledger merge changes no sidecars,
+    /// but the shelf must still redraw its position and Finished state.
+    func testReceivedBookProgressAndFinishedNotifyLedgerReaders() async throws {
+        store.loadIfNeeded()
+        let positionChanged = expectation(description: "received book position redraws the shelf")
+        withObservationTracking {
+            _ = store.ledger.document("shared-book")
+        } onChange: {
+            positionChanged.fulfill()
+        }
+        var incoming = ClippingLedger()
+        incoming.setPosition(documentID: "shared-book", chapterIndex: 1, seconds: 9)
+        suite.set(try XCTUnwrap(incoming.encoded()), forKey: ClippingLedger.storageKey)
+        let result = store.reconcileWithLedger()
+        XCTAssertEqual(result.renamed, 0)
+        XCTAssertTrue(result.deleted.isEmpty)
+        XCTAssertEqual(store.ledger.document("shared-book")?.chapterIndex, 1)
+        await fulfillment(of: [positionChanged], timeout: 0.2)
+
+        let finishedChanged = expectation(description: "received Finished mark redraws the shelf")
+        withObservationTracking {
+            _ = store.ledger.document("shared-book")?.finished
+        } onChange: {
+            finishedChanged.fulfill()
+        }
+        incoming.setFinished(true, documentID: "shared-book")
+        suite.set(try XCTUnwrap(incoming.encoded()), forKey: ClippingLedger.storageKey)
+        store.reconcileWithLedger()
+        XCTAssertEqual(store.ledger.document("shared-book")?.finished, true)
+        await fulfillment(of: [finishedChanged], timeout: 0.2)
+    }
+
+    func testLocalBookLedgerWritesNotifyReaders() async {
+        let changed = expectation(description: "local book position redraws the shelf")
+        withObservationTracking {
+            _ = store.ledger.document("local-book")
+        } onChange: {
+            changed.fulfill()
+        }
+        var ledger = store.ledger
+        ledger.setPosition(documentID: "local-book", chapterIndex: 2, seconds: 15)
+        store.ledger = ledger
+        XCTAssertEqual(store.ledger.document("local-book")?.seconds, 15)
+        await fulfillment(of: [changed], timeout: 0.2)
+    }
+
+    func testUnchangedReconciliationDoesNotNotifyLedgerReaders() async {
+        store.reconcileWithLedger()
+        let unchanged = expectation(description: "unchanged ledger does not redraw the shelf")
+        unchanged.isInverted = true
+        withObservationTracking {
+            _ = store.ledger
+        } onChange: {
+            unchanged.fulfill()
+        }
+        store.reconcileWithLedger()
+        store.ledger = store.ledger
+        await fulfillment(of: [unchanged], timeout: 0.2)
     }
 
     /// A rename made on the other device lands here.

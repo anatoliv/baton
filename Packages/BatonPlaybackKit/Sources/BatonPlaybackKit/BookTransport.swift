@@ -70,6 +70,30 @@ public enum BookTransport {
         return isPlaying ? .pause : .resumePlayer
     }
 
+    /// A playing book follows its live playhead. A paused one keeps it only while it
+    /// agrees with the saved place, allowing the five-second progress-save interval.
+    /// A different chapter or a farther-away position came from the other device;
+    /// the paused queue must not hide that place or its Finished mark.
+    public static func usesPlayhead(loadedChapter: Int?, isPlaying: Bool, playhead: Double,
+                                    record: ClippingLedger.DocumentRecord?,
+                                    lastChapter: (index: Int, seconds: Double)? = nil) -> Bool {
+        guard let loadedChapter else { return false }
+        if isPlaying { return true }
+        if let record, record.finished {
+            // A later position is an intentional replay below the one-minute unfinish
+            // threshold. A new finish (or an old record without clocks) wins while paused.
+            guard let positionAt = record.positionAt, let finishedAt = record.finishedAt,
+                  positionAt > finishedAt, let lastChapter else { return false }
+            // Ordinary completion can write a final position after setting Finished. That
+            // later clock is not a replay when the saved position is still at the book's end.
+            if record.chapterIndex == lastChapter.index,
+               let seconds = record.seconds, lastChapter.seconds > 1,
+               seconds >= lastChapter.seconds - 1 { return false }
+        }
+        guard let chapter = record?.chapterIndex, let seconds = record?.seconds else { return true }
+        return loadedChapter == chapter && abs(playhead - seconds) <= 5
+    }
+
     /// The place to show the book's progress from: the live playhead while one of its chapters
     /// is in the player (`loadedChapter`, `playhead` seconds into it), else the saved place.
     /// The saved place is written every few seconds and on pause, so while the book plays it

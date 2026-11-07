@@ -58,7 +58,7 @@ final class ShareViewController: UIViewController {
             Self.logTitles(candidates)
             message.text = PendingShareInbox.confirmation(
                 for: marker, pageTitle: PendingShareInbox.pageTitle(from: candidates, link: marker.link))
-            detail.text = "Open Baton to make the audiobook."
+            detail.text = PendingShareInbox.nextStep(for: marker)
         } catch {
             failed = true
             message.text = "Baton could not keep this"
@@ -105,6 +105,17 @@ final class ShareViewController: UIViewController {
     private static let documentTypes: [UTType] = [.pdf, .epub, .html] + ["md", "markdown"].compactMap { UTType(filenameExtension: $0) }
 
     private static func pick(_ providers: [NSItemProvider]) -> Pick? {
+        // An audio file Add Music takes (specs/add-music.md), by the provider's own registered
+        // type, so its file is asked for exactly as it was offered. Only the formats Add Music
+        // adds: a voice memo (.caf), a ringtone (.m4r) or an AMR recording is not offered as one.
+        for provider in providers {
+            if let audio = provider.registeredTypeIdentifiers.compactMap(UTType.init).first(where: { type in
+                type.conforms(to: .audio)
+                    && !Set(type.tags[.filenameExtension] ?? []).isDisjoint(with: PendingShareInbox.audioExtensions)
+            }) {
+                return .file(provider, audio)
+            }
+        }
         for type in documentTypes {
             if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(type.identifier) }) {
                 return .file(provider, type)
@@ -165,7 +176,7 @@ final class ShareViewController: UIViewController {
         var message: String {
             switch self {
             case .noInbox: "This copy of Baton cannot receive shared documents."
-            case .nothingToImport: "Baton makes books from PDF, EPUB, web pages, text and Markdown."
+            case .nothingToImport: "Baton makes books from PDF, EPUB, web pages, text and Markdown, and adds MP3, M4A, FLAC, Ogg, WAV and AIFF files to your music."
             }
         }
     }

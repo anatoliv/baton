@@ -105,7 +105,11 @@ struct WebhookAction: Identifiable, Codable, Hashable {
 enum WebhookTemplate {
     /// Tokens whose values carry Subsonic credentials (auth is embedded in the URL query). They
     /// are stripped unless the action's `allowCredentialedURLs` is on — see `WebhookActionStore.run`.
-    static let credentialedTokenKeys: Set<String> = ["streamUrl", "downloadUrl"]
+    /// Read from the token catalogue's `credentialed` flag, so a token marked there (the signed
+    /// `{coverUrl}` was missed once) is gated here too.
+    static let credentialedTokenKeys: Set<String> = Set(
+        MusicWebhookTokens.reference.flatMap { $0.tokens }.filter(\.credentialed).map(\.token)
+    )
 
     /// How a token's value is escaped for the context it's spliced into, so a title with
     /// quotes, spaces, or `&`/`=` can't break the JSON, corrupt a form/query, or invalidate the
@@ -637,9 +641,10 @@ struct BatonActionsPane: View {
                         }
                     }
                 }
-                Text("Actions appear in the ••• / right-click menu on podcast episodes and in the "
-                    + "multi-select bar. Requests fire only when you run an action. Tokens like "
-                    + "{enclosureUrl} are filled from the item.")
+                Text("Actions appear in the ••• / right-click menu on podcast episodes, songs, albums, "
+                    + "artists and playlists, and in the selection bar on Liked, Downloads and podcast "
+                    + "episodes. Requests fire only when you run an action. Tokens like {title} are "
+                    + "filled from the item.")
                     .font(.callout).foregroundStyle(.secondary)
             }
 
@@ -750,7 +755,7 @@ struct WebhookActionEditor: View {
                 }
                 Section {
                     Toggle("Allow credentialed URLs", isOn: $draft.allowCredentialedURLs)
-                    Text("Lets **{streamUrl}** and **{downloadUrl}** be sent for library tracks. Those URLs embed your server credentials, so anything that receives one can read your whole library. Only turn this on for an endpoint you trust.")
+                    Text("Lets **{streamUrl}**, **{downloadUrl}** and **{coverUrl}** be sent for library tracks. Those URLs embed your server credentials, so anything that receives one can read your whole library. Only turn this on for an endpoint you trust.")
                         .font(.caption).foregroundStyle(.secondary)
                 } header: {
                     Text("Security")

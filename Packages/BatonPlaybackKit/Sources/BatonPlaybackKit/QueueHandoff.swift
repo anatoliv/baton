@@ -198,11 +198,16 @@ public final class QueueHandoff {
     @discardableResult
     public func saveNow() -> SaveOutcome {
         guard mayUseServerSlot else { return .unavailable }
-        let songs = controller.queue
+        // Device-only tracks (clippings, Add Music's "Keep on this device") are `file://` ids
+        // carrying a local path: the server's queue never sees them.
+        let all = controller.queue
+        let songs = all.filter { !$0.isLocalOnly }
         guard !songs.isEmpty else { return .emptyQueue }
-        let current = controller.nowPlaying?.id
-        let index = controller.currentIndex
-        let position = Int(controller.currentTime * 1000)
+        let playing = controller.nowPlaying.flatMap { $0.isLocalOnly ? nil : $0 }
+        let current = playing?.id
+        let index = songs.count == all.count ? controller.currentIndex
+            : (current.flatMap { id in songs.firstIndex { $0.id == id } } ?? 0)
+        let position = playing == nil ? 0 : Int(controller.currentTime * 1000)
         let ids = songs.map(\.id)
         // Skip a save when nothing moved — backgrounding right after pausing is common. The
         // order is part of it: a reorder of the same songs used to count as unchanged and was

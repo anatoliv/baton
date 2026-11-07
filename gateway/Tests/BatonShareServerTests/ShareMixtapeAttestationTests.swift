@@ -5,6 +5,40 @@ import Foundation
 import XCTest
 
 extension ShareAppAttestServiceTests {
+    func testExpiredMixtapeProofCanRefreshForIdenticalBodyWithoutDuplicatingTheContainer() throws {
+        config.mixtapesEnabled = true
+        let currentClock = clock!
+        service = try ShareService(config: config, clock: { currentClock.now })
+        let prepared = try PreparedMixtape.make(tracks: (1...2).map {
+            .init(audio: Data(repeating: UInt8($0), count: 100), metadata: .init(title: "Synthetic", durationSeconds: 10))
+        }, title: "Synthetic retry", preview: nil, expiresInSeconds: 86400, playCap: 2,
+           client: .init(platform: "ios", appVersion: "fixture"))
+        let body = try prepared.encodedRequest()
+        func signed(_ counter: UInt32) throws -> ShareAttestationProof {
+            let response = request("/v1/share/attestation/challenge", try JSONEncoder().encode(ShareAttestationChallengeRequest(purpose: "create", keyID: keyID)))
+            let challenge = try JSONDecoder().decode(ShareAttestationChallenge.self, from: response.body)
+            let id = UUID().uuidString
+            let envelope = ShareAttestationEnvelope.data(challenge: challenge, policy: config.appAttest!.policy,
+                secret: secret, requestID: id, body: body, path: "/v1/share/mixtapes")
+            return .init(keyID: keyID, challengeID: challenge.id, requestID: id,
+                assertion: try AppAttestTestFixture.assertion(key: key, counter: counter, envelope: envelope).base64EncodedString())
+        }
+        let old = try signed(1)
+        clock.advance(3600)
+        XCTAssertEqual(request("/v1/share/mixtapes", body, header: try old.headerValue()).status, 401)
+        let fresh = try signed(2)
+        XCTAssertNotEqual(fresh.requestID, old.requestID)
+        let created = request("/v1/share/mixtapes", body, header: try fresh.headerValue())
+        XCTAssertEqual(created.status, 201)
+        clock.advance(3600)
+        let replay = request("/v1/share/mixtapes", body, header: try fresh.headerValue())
+        XCTAssertEqual(replay.status, 201)
+        XCTAssertEqual(replay.body, created.body, "a lost answer replays even after its challenge expires")
+        let replacement = try signed(3)
+        XCTAssertEqual(request("/v1/share/mixtapes", body, header: try replacement.headerValue()).body, created.body,
+            "the body's stable request identity also prevents duplication")
+    }
+
     func testMixtapeCreateProofIsRouteBoundAndReplaysSameContainerAfterRestart() throws {
         config.mixtapesEnabled = true
         let currentClock = clock!

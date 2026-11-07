@@ -59,31 +59,80 @@ public final class MusicLastFM: ScrobbleDestination {
 
     // MARK: - Auth (two-step browser flow)
 
+    /// Why the last Authorize or Finish did not get anywhere, in words for the Settings pane.
+    /// Nil when it worked or nothing was tried. Each of those steps used to `return` silently on
+    /// any failure, so a refused key, no network and a missing browser hook all looked the same:
+    /// nothing happened.
+    public private(set) var authProblem: String?
+
     /// Step 1: get a request token and open the Last.fm authorization page in the browser.
     public func beginAuth() async {
-        guard hasCredentials, let json = try? await call(["method": "auth.getToken"]),
-              let token = json["token"] as? String else { return }
-        pendingToken = token
-        if let url = URL(string: "https://www.last.fm/api/auth/?api_key=\(apiKey)&token=\(token)") {
-            Self.openExternalURL(url)
+        authProblem = nil
+        guard hasCredentials else {
+            authProblem = "Enter your Last.fm API key and shared secret first."
+            return
         }
+        guard let open = Self.openExternalURL else {
+            lastfmLog.fault("Last.fm authorization has no browser opener installed")
+            authProblem = "Baton could not open your browser for Last.fm."
+            return
+        }
+        let json: [String: Any]
+        do {
+            json = try await authCall(["method": "auth.getToken"])
+        } catch {
+            authProblem = Self.describe(error)
+            return
+        }
+        guard let token = json["token"] as? String,
+              let url = URL(string: "https://www.last.fm/api/auth/?api_key=\(apiKey)&token=\(token)") else {
+            authProblem = "Last.fm did not send a sign-in token. Try again."
+            return
+        }
+        pendingToken = token
+        open(url)
     }
 
-    /// Opens the Last.fm authorization page. Injected by the host app (NSWorkspace on macOS,
-    /// UIApplication/openURL on iOS) so this file stays platform-neutral. Defaults to a no-op.
-    public nonisolated(unsafe) static var openExternalURL: @Sendable (URL) -> Void = { _ in }
+    /// Opens the Last.fm authorization page. Installed by the host app at launch (NSWorkspace in
+    /// `BatonApp.init` on macOS, UIApplication in `MobileModel` on iOS) so this file stays
+    /// platform-neutral. Nil until then, and `beginAuth` says so rather than dropping the page:
+    /// a no-op default is how the Mac shipped a button that did nothing.
+    public nonisolated(unsafe) static var openExternalURL: (@Sendable (URL) -> Void)?
 
     /// Step 2 (after the user authorizes in the browser): exchange the token for a session.
+    /// The token stays pending on failure, so approving it and pressing Finish again works.
     public func completeAuth() async {
-        guard let token = pendingToken,
-              let json = try? await call(["method": "auth.getSession", "token": token]),
-              let sessionDict = json["session"] as? [String: Any],
-              let key = sessionDict["key"] as? String else { return }
+        authProblem = nil
+        guard let token = pendingToken else {
+            authProblem = "Click Authorize in browser first."
+            return
+        }
+        let json: [String: Any]
+        do {
+            json = try await authCall(["method": "auth.getSession", "token": token])
+        } catch {
+            authProblem = Self.describe(error)
+            return
+        }
+        guard let sessionDict = json["session"] as? [String: Any],
+              let key = sessionDict["key"] as? String else {
+            authProblem = "Last.fm did not send a session. Try Authorize again."
+            return
+        }
         sessionKey = key
         pendingToken = nil
     }
 
-    public func disconnect() { sessionKey = ""; pendingToken = nil }
+    /// A Last.fm failure in a sentence. Last.fm's own message says which key or token it refused.
+    private static func describe(_ error: Error) -> String {
+        switch error {
+        case ScrobbleError.service(let message): return message
+        case ScrobbleError.http(let status): return "Last.fm answered with HTTP \(status). Try again later."
+        default: return "Could not reach Last.fm: \(error.localizedDescription)"
+        }
+    }
+
+    public func disconnect() { sessionKey = ""; pendingToken = nil; authProblem = nil }
 
     // MARK: - ScrobbleDestination
 
@@ -175,6 +224,30 @@ public final class MusicLastFM: ScrobbleDestination {
     /// or a Last.fm application error code so completed-listen submissions can be retried.
     @discardableResult
     private func call(_ extra: [String: String], post: Bool = false) async throws -> [String: Any] {
+        let (status, data) = try await send(extra, post: post)
+        if let failure = Self.failure(status: status, body: data) {
+            lastfmLog.error("Last.fm HTTP \(status, privacy: .public): \(String(describing: failure), privacy: .public)")
+            throw failure
+        }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    /// `call` for the two sign-in steps, which need Last.fm's own sentence even from a 4xx.
+    /// `failure` files a refused key or an unapproved token as a bare HTTP status, which is right
+    /// for the retry queue and useless to someone looking at Settings.
+    private func authCall(_ extra: [String: String]) async throws -> [String: Any] {
+        let (status, data) = try await send(extra, post: false)
+        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        if let code = json["error"] as? Int {
+            lastfmLog.error("Last.fm sign-in HTTP \(status, privacy: .public): error \(code, privacy: .public)")
+            throw ScrobbleError.service("Last.fm \(code): \(json["message"] as? String ?? "error \(code)")")
+        }
+        guard (200 ..< 300).contains(status) else { throw ScrobbleError.http(status) }
+        return json
+    }
+
+    /// Sign and send one Last.fm call; the status and body, unjudged.
+    private func send(_ extra: [String: String], post: Bool) async throws -> (status: Int, body: Data) {
         var params = extra
         params["api_key"] = apiKey
         params["api_sig"] = Self.signature(params, secret: apiSecret)
@@ -192,12 +265,7 @@ public final class MusicLastFM: ScrobbleDestination {
         }
 
         let (data, response) = try await session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-        if let failure = Self.failure(status: status, body: data) {
-            lastfmLog.error("Last.fm HTTP \(status, privacy: .public): \(String(describing: failure), privacy: .public)")
-            throw failure
-        }
-        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return ((response as? HTTPURLResponse)?.statusCode ?? 200, data)
     }
 
     /// The error a Last.fm answer carries, or nil when it succeeded. Pure, for testing.

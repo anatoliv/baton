@@ -9,24 +9,35 @@ public struct ShareInvitation: Hashable, Sendable, Identifiable, CustomStringCon
     public let kind: Kind
     public let id: String
     public let key: Data?
+    /// The server that made the link (`https://host[:port]`), which is where it is received
+    /// from. Nil for a `baton://` link, which names no server.
+    public let origin: URL?
 
-    public init(id: String, key: Data?, kind: Kind = .song) {
+    public init(id: String, key: Data?, kind: Kind = .song, origin: URL? = nil) {
         self.kind = kind
         self.id = id
         self.key = key.flatMap { $0.count == ShareCrypto.keyLength ? $0 : nil }
+        self.origin = origin
     }
 
-    public init?(url: URL) {
+    /// A link Baton opens itself (O4 in specs/self-hosted-services-gating.md): one on a listed
+    /// host (`ShareLink.hosts`), or on `shareServer`, the user's own share server, exactly (same
+    /// scheme, host and port). A link from any other server is nil here and belongs to the
+    /// browser, where that server's own player plays it.
+    public init?(url: URL, shareServer: URL? = nil) {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.user == nil, parts.password == nil, parts.query == nil,
-              parts.port == nil || parts.port == 443 else { return nil }
+              parts.user == nil, parts.password == nil, parts.query == nil else { return nil }
         let shareID: String
         let kind: Kind
-        if parts.scheme?.lowercased() == "https",
-           let host = parts.host?.lowercased(), ShareLink.hosts.contains(host),
-           let pathKind = Self.pathKinds[String(parts.percentEncodedPath.prefix(3))] {
+        var origin: URL?
+        let ownServer = shareServer.flatMap { ShareServer.address($0.absoluteString) }
+        if parts.scheme?.lowercased() == "https", let host = parts.host?.lowercased(),
+           let pathKind = Self.pathKinds[String(parts.percentEncodedPath.prefix(3))],
+           let linkOrigin = ShareServer.origin(of: url),
+           (ShareLink.hosts.contains(host) && (parts.port == nil || parts.port == 443)) || linkOrigin == ownServer {
             kind = pathKind
             shareID = String(parts.percentEncodedPath.dropFirst(3))
+            origin = linkOrigin
         } else if parts.scheme == "baton", ["share", "mixtape"].contains(parts.host ?? ""), parts.port == nil {
             kind = parts.host == "mixtape" ? .mixtape : .song
             shareID = String(parts.percentEncodedPath.dropFirst())
@@ -36,7 +47,7 @@ public struct ShareInvitation: Hashable, Sendable, Identifiable, CustomStringCon
         let key = fragment.flatMap(Base64URL.decode).flatMap { bytes in
             bytes.count == ShareCrypto.keyLength && Base64URL.encode(bytes) == fragment ? bytes : nil
         }
-        self.init(id: shareID, key: key, kind: kind)
+        self.init(id: shareID, key: key, kind: kind, origin: origin)
     }
 
     private static let pathKinds: [String: Kind] = ["/s/": .song, "/m/": .mixtape, "/b/": .book]
@@ -50,21 +61,24 @@ public struct ShareInvitation: Hashable, Sendable, Identifiable, CustomStringCon
         }
     }
 
-    public func url(base: URL = ShareLink.defaultBase) -> URL {
+    public func url(base: URL) -> URL {
         var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)!
         parts.path = path
         parts.query = nil; parts.fragment = key.map(Base64URL.encode)
         return parts.url!
     }
 
-    public var browserURL: URL {
-        var parts = URLComponents(url: ShareLink.defaultBase, resolvingAgainstBaseURL: false)!
+    /// The link on its own server's web player, or on `fallback` for a `baton://` link. Nil when
+    /// neither names a server.
+    public func browserURL(fallback: URL? = nil) -> URL? {
+        guard let base = origin ?? fallback,
+              var parts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return nil }
         parts.path = path
         // AASA excludes this query, so choosing the browser does not reopen Baton. `/b/` is not
         // in the association at all, so a book link needs no query to reach the browser.
         if kind != .book { parts.queryItems = [URLQueryItem(name: "web", value: "1")] }
         parts.fragment = key.map(Base64URL.encode)
-        return parts.url!
+        return parts.url
     }
 
     public var description: String { "ShareInvitation(\(kind.rawValue), \(id), key withheld)" }

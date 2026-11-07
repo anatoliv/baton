@@ -33,7 +33,7 @@ let package = Package(
         ),
         .testTarget(
             name: "BatonAgentKitTests",
-            dependencies: ["BatonAgentKit"]
+            dependencies: ["BatonAgentKit", .product(name: "BatonLiveTestSupport", package: "BatonDocuments")]
         )
     ]
 )

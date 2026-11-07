@@ -124,6 +124,13 @@ final class LibraryLayoutTests: XCTestCase {
                        "the default order has Books after Clippings too")
     }
 
+    /// On This iPhone (Add Music) joins a saved layout beside Downloads, visible.
+    func testOnThisIPhoneLandsNextToDownloadsInASavedLayout() {
+        let resolved = LibraryLayout.resolve(saved: ["downloads", "liked", "radio"]).map(\.rawValue)
+        XCTAssertEqual(Array(resolved.prefix(3)), ["downloads", "onDevice", "liked"])
+        XCTAssertEqual(LibrarySection.onDevice.title, "On This iPhone")
+    }
+
     func testUnknownSavedIDsAreDroppedNotFatal() {
         let resolved = LibraryLayout.resolve(saved: ["liked", "cassettes", "radio"])
         XCTAssertFalse(resolved.map(\.rawValue).contains("cassettes"))

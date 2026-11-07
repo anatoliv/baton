@@ -6,10 +6,11 @@
 	<array>
 		<string>group.io.tonebox.baton</string>
 	</array>
+	<key>aps-environment</key>
+	<string>production</string>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>applinks:batonmusic.app</string>
-		<string>applinks:baton.tonebox.io</string>
 	</array>
 </dict>
 </plist>

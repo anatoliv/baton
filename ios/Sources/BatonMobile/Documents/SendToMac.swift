@@ -135,7 +135,7 @@ struct SendToMacSection: View {
             let why = problem.map { "It cannot make books right now: \($0)." } ?? "It cannot make books right now."
             return "\(why) Send this to your Mac instead, and make the book there."
         case .airDrop:
-            return "No Baton server is set up (Settings, Music Friend, Baton server). To make the book on your Mac, AirDrop this to it and open it in Baton."
+            return "No Baton server is set up (Settings → Baton Server). To make the book on your Mac, AirDrop this to it and open it in Baton."
         case .unreachable:
             let why = problem.map { "It is not available: \($0)." } ?? "It is not available."
             return "\(why) You can AirDrop this to your Mac and make the book there."

@@ -31,7 +31,8 @@ enum BatonMCPSpeakTools {
             'banner' (an in-app banner with Play), or 'auto' (speak immediately, no \
             confirmation). The user's Speech → Delivery settings may override this and route the \
             summary to one or more surfaces (speak now, notification, banner); the returned \
-            `delivered` list reflects what actually happened. If the self-hosted TTS server is \
+            `delivered` list reflects what actually happened. With no TTS server set up, Baton \
+            speaks with the built-in macOS voice. If the self-hosted TTS server is \
             unreachable, Baton falls back to the built-in macOS voice (unless disabled in \
             Settings). Keep summaries short. \
             When several agents run at once, pass `session` with a short name for THIS agent \
@@ -108,7 +109,8 @@ enum BatonMCPSpeakTools {
         )
 
         // Try the self-hosted server; if it's unreachable and fallback is on, speak the text
-        // with the built-in macOS voice so a summary is never silently dropped.
+        // with the built-in macOS voice so a summary is never silently dropped. With no server
+        // stored, `SpeechService` sends nothing and the built-in voice speaks it.
         // What gets synthesized is the summary and nothing else. The session name is *shown*
         // above the transcript (`sessionLabel` below), never spoken: it was a prefix on the
         // synthesized text until the HUD could display it, and reading a name aloud before a
@@ -136,6 +138,11 @@ enum BatonMCPSpeakTools {
         do {
             let audio = try await SpeechService.synthesize(text: spokenText, voice: voice)
             utterance = .file(try writeTemp(audio))
+        } catch let error as SpeechService.SynthError where error.isNotSetUp {
+            // No server stored for this engine: nothing was sent, and the system voice is the
+            // voice, whatever the fallback switch says (O3).
+            utterance = .native(spokenText)
+            engineUsed = "system"
         } catch let error as SpeechService.SynthError {
             guard SpeechConfig.fallbackEnabled else { throw BatonMCPToolError(message: error.message) }
             utterance = .native(spokenText)

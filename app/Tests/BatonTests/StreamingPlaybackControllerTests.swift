@@ -297,14 +297,20 @@ final class StreamingPlaybackControllerTests: XCTestCase {
 
     /// With offline mode on, a non-downloaded track must NOT fall back to
     /// streaming — the previously-no-op toggle now actually suppresses the network.
+    ///
+    /// The toggle is flipped in a throwaway suite. In this app-hosted target `.standard` is the
+    /// owner's real `io.tonebox.baton` domain, and this test once wrote and cleared it there.
     func testOfflineModeSuppressesStreaming() {
-        UserDefaults.standard.set(true, forKey: StreamingPlaybackController.offlineModeKey)
-        defer { UserDefaults.standard.removeObject(forKey: StreamingPlaybackController.offlineModeKey) }
+        let suite = ThrowawayDefaults.make("offline-mode")
+        StreamingPlaybackController.offlineModeDefaults = suite
+        defer { StreamingPlaybackController.offlineModeDefaults = BatonStorage.defaults }
+        suite.set(true, forKey: StreamingPlaybackController.offlineModeKey)
         XCTAssertThrowsError(try StreamingPlaybackController.resolveStreamURL(songID: "https://cdn.example.com/ep.mp3"))
     }
 
     func testOnlineModePlaysPodcastEnclosure() throws {
-        UserDefaults.standard.removeObject(forKey: StreamingPlaybackController.offlineModeKey)
+        StreamingPlaybackController.offlineModeDefaults = ThrowawayDefaults.make("online-mode")
+        defer { StreamingPlaybackController.offlineModeDefaults = BatonStorage.defaults }
         let u = try StreamingPlaybackController.resolveStreamURL(songID: "https://cdn.example.com/ep.mp3")
         XCTAssertEqual(u.absoluteString, "https://cdn.example.com/ep.mp3")
     }

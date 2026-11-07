@@ -445,6 +445,9 @@ public actor BookRenderer {
     let concurrency: Int
     let retry: Retry
     let log: @Sendable (String) -> Void
+    /// Told after a chapter is saved ready, with the job id and the chapter's index (0 is
+    /// chapter 1): the gateway's book-ready push (specs/book-ready-push.md). Nothing on the Mac.
+    let chapterReady: @Sendable (_ jobID: String, _ chapterIndex: Int) -> Void
 
     private var worker: Task<Void, Never>?
     /// The job being made now, and the task making it, so cancelling that job stops its work
@@ -457,7 +460,8 @@ public actor BookRenderer {
 
     public init(store: BookStore, cacheDirectory: URL, synthesizer: any SpeechSynthesizing,
                 muxer: any AudioMuxing, concurrency: Int = 2, retry: Retry = Retry(),
-                log: @escaping @Sendable (String) -> Void = { _ in }) {
+                log: @escaping @Sendable (String) -> Void = { _ in },
+                chapterReady: @escaping @Sendable (_ jobID: String, _ chapterIndex: Int) -> Void = { _, _ in }) {
         self.store = store
         self.cacheDirectory = cacheDirectory
         self.synthesizer = synthesizer
@@ -465,6 +469,7 @@ public actor BookRenderer {
         self.concurrency = max(1, concurrency)
         self.retry = retry
         self.log = log
+        self.chapterReady = chapterReady
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
     }
 
@@ -686,6 +691,8 @@ public actor BookRenderer {
         try store.save(job)
         log("book \(job.id.prefix(12)): chapter \(index + 1)/\(job.book.chapters.count) ready, \(Int(seconds)) s "
             + "(\(synthesized) synthesized, \(parts.count - synthesized) from cache)")
+        // After the save, so whoever is told can already serve the chapter.
+        chapterReady(job.id, index)
         return job
     }
 

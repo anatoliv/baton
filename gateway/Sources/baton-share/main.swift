@@ -28,6 +28,7 @@ do {
 let litter = StreamingUpload.sweepStaging(directory: service.stagingDirectory)
 log("data \(config.dataDirectory.path), base \(config.publicBase.absoluteString), "
     + "delivery \(config.blobDelivery.rawValue), sharing \(config.enabled ? "on" : "PAUSED"), "
+    + "creators \(config.allowedSharers.map { "\($0.count) listed" } ?? "any install"), "
     + "admin \(config.adminToken == nil ? "off" : "on"), staged litter removed \(litter)")
 
 // The sweeper: expiry, abandoned uploads, retention (spec §7). On start-up too, so a share that

@@ -23,7 +23,7 @@ private actor SuspendedIncomingTransport: ShareReceiverTransport {
 final class IncomingShareModelTests: XCTestCase {
     func testClosingWhileMetadataRequestIsSuspendedDoesNotRestorePrivateContent() async throws {
         let transport = SuspendedIncomingTransport()
-        let model = SharedWithYouModel(client: try ShareReceiverClient(transport: transport))
+        let model = SharedWithYouModel(client: try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: transport))
         let key = Data(repeating: 4, count: 16)
         let invitation = ShareInvitation(id: Base64URL.encode(Data(repeating: 3, count: 16)), key: key)
         let task = Task { await model.load(invitation) }

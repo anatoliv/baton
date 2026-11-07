@@ -14,7 +14,7 @@ import Foundation
 /// everyone who ever touched Edit — which is how "nobody found the Folders screen"
 /// happens two releases from now.
 enum LibrarySection: String, CaseIterable, Identifiable {
-    case liked, playlists, artists, genres, later, history, downloads, clippings, books, podcasts, radio, folders
+    case liked, playlists, artists, genres, later, history, downloads, onDevice, clippings, books, podcasts, radio, folders
 
     var id: String { rawValue }
 
@@ -27,6 +27,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
         case .later: "Later"
         case .history: "History"
         case .downloads: "Downloads"
+        case .onDevice: "On This iPhone"
         case .clippings: "Clippings"
         case .books: "Books"
         case .podcasts: "Podcasts"
@@ -44,6 +45,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
         case .later: "bookmark"
         case .history: "clock.arrow.circlepath"
         case .downloads: "arrow.down.circle"
+        case .onDevice: "iphone"
         case .clippings: "waveform.circle"
         case .books: "books.vertical"
         case .podcasts: "mic"
@@ -94,7 +96,9 @@ final class LibraryLayout {
     }
 
     /// Sections that were split off another, and the one each came from.
-    static let splitFrom: [LibrarySection: LibrarySection] = [.books: .clippings]
+    /// Tracks kept on this iPhone (Add Music) sit beside Downloads, the other
+    /// "on this phone" list, rather than at the bottom of an edited Library.
+    static let splitFrom: [LibrarySection: LibrarySection] = [.books: .clippings, .onDevice: .downloads]
 
     func move(fromOffsets source: IndexSet, toOffset destination: Int) {
         order.move(fromOffsets: source, toOffset: destination)

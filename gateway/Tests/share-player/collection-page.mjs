@@ -299,7 +299,19 @@ export async function verifyCollectionPage({ browser, base, api, evidence, dataD
     assert.equal(await page.isVisible("#admission"), false, "a reload asks for nothing");
     assert.equal(await text(page, "#current"), ALBUM.tracks[1].title);
     await page.click("#play");
+    try {
     await page.waitForFunction(() => !document.getElementById("audio").paused && document.getElementById("play").dataset.mode === "pause", null, { timeout: 20000 });
+    } catch (error) {
+      const state = await page.evaluate(() => {
+        const audio = document.getElementById("audio"), play = document.getElementById("play");
+        return { paused: audio.paused, readyState: audio.readyState, mediaError: audio.error?.code ?? null,
+          seconds: audio.currentTime, mode: play.dataset.mode, status: document.getElementById("status").textContent,
+          visibility: document.visibilityState, focused: document.hasFocus() };
+      });
+      writeFileSync(join(evidence, "collection-resume-failure.json"), JSON.stringify(state));
+      await screenshot(page, join(evidence, "collection-resume-failure.png"));
+      throw error;
+    }
     const resumedAt = await page.evaluate(() => document.getElementById("audio").currentTime);
     assert.ok(resumedAt >= pausedAt - 0.6 && resumedAt < pausedAt + 1.2, `resumed at ${resumedAt}, paused at ${pausedAt}`);
     await page.click("#play"); await page.waitForFunction(() => document.getElementById("audio").paused);

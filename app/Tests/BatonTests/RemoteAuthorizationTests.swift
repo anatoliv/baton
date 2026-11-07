@@ -377,7 +377,7 @@ final class RemoteAuthorizationTests: XCTestCase {
     /// question. The options run `np`/`pause` — real commands that need no
     /// server, so the whole path is exercised offline.
     private func makeAskingRouter(
-        recommended: Int = 0
+        recommended: Int = 0, requiresExplicitSelection: Bool = false
     ) -> (RemoteCommandRouter, RemoteControlSettings) {
         let (router, settings) = makeRouter()
         settings.authorize(sender: "42", on: .telegram)
@@ -393,7 +393,7 @@ final class RemoteAuthorizationTests: XCTestCase {
                         RemoteChoice(label: "Trance DIDO", command: "np", detail: "34 plays"),
                         RemoteChoice(label: "Singer Dido", command: "pause"),
                     ],
-                    recommended: recommended
+                    recommended: recommended, requiresExplicitSelection: requiresExplicitSelection
                 )
             )
         }
@@ -440,6 +440,19 @@ final class RemoteAuthorizationTests: XCTestCase {
         XCTAssertTrue(text.contains("Singer Dido"), "must name what it picked: \(text)")
         XCTAssertTrue(text.hasPrefix("No answer"), text)
         XCTAssertNil(router.pending.prompt(for: "telegram:c1"))
+    }
+
+    func testARecoveryChoiceWaitsForAnAnswerInsteadOfAutoPlaying() async {
+        let (router, _) = makeAskingRouter(requiresExplicitSelection: true)
+        router.autoPickDelay = 0.05
+        var delivered: [RemoteReply] = []
+        router.deliver = { reply, _, _ in delivered.append(reply) }
+        _ = await router.handle(inbound("play dido"))
+        try? await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(delivered.isEmpty)
+        XCTAssertNotNil(router.pending.prompt(for: "telegram:c1"))
+        _ = await router.handle(inbound("2"))
+        XCTAssertNil(router.pending.prompt(for: "telegram:c1"), "an explicit reply still resolves the choice")
     }
 
     /// Moving on to something else must disarm the timer. Music starting by

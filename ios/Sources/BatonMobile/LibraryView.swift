@@ -17,9 +17,16 @@ struct LibraryView: View {
 
     @State private var layout = LibraryLayout()
     @State private var isEditing = false
+    @State private var path = NavigationPath()
+
+    /// Screens opened by value, so a tapped "Chapter 1 is ready" can open them.
+    enum Route: Hashable {
+        case books
+        case book(documentID: String)
+    }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if isEditing {
                     // Every section, visible or not, each with a toggle and a drag
@@ -53,13 +60,41 @@ struct LibraryView: View {
             .environment(\.editMode, .constant(isEditing ? .active : .inactive))
             .nowPlayingWash(wash)
             .rootScreenHeader("Library", subtitle: summaryLine) {
-                Button(isEditing ? "Done" : "Edit") { isEditing.toggle() }
-                    .font(.body.weight(isEditing ? .semibold : .regular))
+                HStack(spacing: 18) {
+                    // Add Music (specs/add-music.md): a file or a link, to the library through the
+                    // Baton server or kept on this iPhone.
+                    if !isEditing {
+                        Button {
+                            model.addMusicRequest = AddMusicRequest()
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("Add Music")
+                        .accessibilityIdentifier("library-add-music")
+                    }
+                    Button(isEditing ? "Done" : "Edit") { isEditing.toggle() }
+                        .font(.body.weight(isEditing ? .semibold : .regular))
+                }
             }
             .navigationDestination(for: NavidromeAlbum.self) { album in
                 AlbumDetailView(album: album, model: model)
             }
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .books: BooksView(model: model)
+                case let .book(documentID): BooksView(model: model, openBook: documentID)
+                }
+            }
             .readableWidth()
+        }
+        // Books, and the book when it is known, in place of whatever Library had open.
+        .onChange(of: model.booksReveal, initial: true) { _, reveal in
+            guard let reveal else { return }
+            var screens = NavigationPath()
+            screens.append(Route.books)
+            if let documentID = reveal.documentID { screens.append(Route.book(documentID: documentID)) }
+            path = screens
+            model.booksReveal = nil
         }
     }
 
@@ -106,6 +141,12 @@ struct LibraryView: View {
                     // later and nothing downloaded advertised twelve downloads.
                     .badge(MusicDownloadStore.shared.downloadedIDs.count)
             }
+        case .onDevice:
+            NavigationLink { AddedMusicView(model: model) } label: {
+                Label("On This iPhone", systemImage: section.symbol)
+                    .badge(model.addedMusic.items.count)
+            }
+            .onAppear { model.addedMusic.loadIfNeeded() }
         case .clippings:
             // The readings; a book's chapters are counted in Books.
             NavigationLink { ClippingsView(model: model) } label: {
@@ -114,7 +155,7 @@ struct LibraryView: View {
             }
         case .books:
             // Narrated books made from documents, each counted once.
-            NavigationLink { BooksView(model: model) } label: {
+            NavigationLink(value: Route.books) {
                 Label("Books", systemImage: section.symbol)
                     .badge(model.documentsSwitch.isOn ? model.shelfBooks.count : 0)
             }

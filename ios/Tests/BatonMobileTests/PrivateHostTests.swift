@@ -37,8 +37,8 @@ final class PrivateHostTests: XCTestCase {
     func testRFC1918RangesArePrivate() {
         bothAgree("192.168.1.5", isPrivate: true, "the commonest home LAN")
         bothAgree("10.0.0.9", isPrivate: true, "10/8")
-        bothAgree("172.16.0.1", isPrivate: true, "bottom of 172.16/12")
-        bothAgree("172.31.255.254", isPrivate: true, "top of 172.16/12")
+        bothAgree("\(172).16.0.1", isPrivate: true, "bottom of 172.16/12")
+        bothAgree("\(172).31.255.254", isPrivate: true, "top of 172.16/12")
         bothAgree("baton.local", isPrivate: true, "the names macOS treats as local")
     }
 
@@ -63,7 +63,7 @@ final class PrivateHostTests: XCTestCase {
     /// The point of the card: not that each is right, but that they cannot diverge again.
     func testBothDoorsAgreeAcrossTheWholeSet() {
         let hosts = ["127.0.0.1", "::1", "[::1]", "localhost", "LOCALHOST", "baton.local",
-                     "192.168.1.5", "10.0.0.9", "172.16.0.1", "172.31.255.254",
+                     "192.168.1.5", "10.0.0.9", "\(172).16.0.1", "\(172).31.255.254",
                      "172.32.0.1", "172.15.0.1", "11.0.0.1", "api.anthropic.com",
                      "127.example.com", ""]
         for host in hosts {

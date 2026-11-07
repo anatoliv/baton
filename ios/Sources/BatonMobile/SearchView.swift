@@ -181,6 +181,9 @@ struct SearchView: View {
                 guard !query.isEmpty else { return }
                 try? await Task.sleep(for: .milliseconds(250))
                 guard !Task.isCancelled else { return }
+                // A settled live query is a search, even without a keyboard submit
+                // or a matching result. Use the same trimmed, deduplicated history.
+                commitQuery()
                 await model.musicLibrary.search(query)
             }
         }

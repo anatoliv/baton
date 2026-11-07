@@ -170,6 +170,9 @@ struct BatonMenuBarContent: View {
             // Clock's Alarm and Timer, playing what is playing now.
             MacAlarmMenuItems(model: model, choice: nil)
         }
+        // The Sound Machine, one click with the window closed.
+        Divider()
+        MacSoundMachineMenuItems(model: model)
 
         Divider()
 

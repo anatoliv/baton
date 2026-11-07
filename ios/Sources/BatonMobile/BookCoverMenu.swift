@@ -44,17 +44,22 @@ private struct BookCoverSheets: ViewModifier {
                     }
                     .presentationDetents([.large])
                 }
-                .fileImporter(isPresented: Binding(get: { onScreen && covers.choosing != nil }, set: { if !$0 { covers.choosing = nil } }),
-                              allowedContentTypes: [.image, UTType(filenameExtension: "epub") ?? .data]) { result in
-                    guard let request = target else { return }
-                    switch result {
-                    case let .success(url):
-                        do { try covers.choose(fileAt: url, documentID: request.documentID) } catch {
-                            covers.notice = String(describing: error)
+                // Give the cover picker its own anchor. Wrapping Books' document importer
+                // in a second fileImporter prevents the document picker opening on iOS 18.
+                .background {
+                    Color.clear
+                        .fileImporter(isPresented: Binding(get: { onScreen && covers.choosing != nil }, set: { if !$0 { covers.choosing = nil } }),
+                                      allowedContentTypes: [.image, UTType(filenameExtension: "epub") ?? .data]) { result in
+                            guard let request = target else { return }
+                            switch result {
+                            case let .success(url):
+                                do { try covers.choose(fileAt: url, documentID: request.documentID) } catch {
+                                    covers.notice = String(describing: error)
+                                }
+                            case .failure:
+                                break
+                            }
                         }
-                    case .failure:
-                        break
-                    }
                 }
                 .onChange(of: covers.choosing) { _, request in if let request { target = request } }
                 .onAppear { onScreen = true }

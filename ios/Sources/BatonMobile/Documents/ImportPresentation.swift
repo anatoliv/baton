@@ -24,13 +24,18 @@ import Foundation
 /// app was away.
 ///
 /// Pure, so the rules are tested without a screen (`ImportPresentationTests`).
-struct ImportPresentation: Equatable {
+///
+/// Generic over what waits, because Add Music's sheet takes the same launch sheet
+/// by the same rules: `RootTabView` waits on a document or an Add Music request with one of these.
+typealias ImportPresentation = PendingPresentation<URL>
+
+struct PendingPresentation<Item: Equatable>: Equatable {
     /// How long a sheet handed the import may take to appear before it is asked for again.
-    static let appearanceGrace: TimeInterval = 2
+    static var appearanceGrace: TimeInterval { 2 }
 
     /// The world as it stands when asked.
     struct Situation: Equatable {
-        var pending: URL?
+        var pending: Item?
         /// The app is active. Presenting from the background is how a sheet gets dropped.
         var isActive: Bool
         /// The first-run setup or a root alert is up: waited for, never closed.
@@ -48,11 +53,11 @@ struct ImportPresentation: Equatable {
         /// Ask whatever is presented to close, then ask again.
         case closeOthers
         /// Put this import in the launch sheet.
-        case show(URL)
+        case show(Item)
     }
 
     /// The import the launch sheet has been handed.
-    private(set) var shown: URL?
+    private(set) var shown: Item?
     /// Whether that import's screen appeared.
     private(set) var appeared = false
     private var shownAt: Date?
@@ -84,19 +89,30 @@ struct ImportPresentation: Equatable {
     }
 
     /// The import screen for `url` is on screen.
-    mutating func appeared(_ url: URL) {
-        if shown == url { appeared = true }
+    mutating func appeared(_ item: Item) {
+        if shown == item { appeared = true }
+    }
+
+    /// Which of the items now waiting, best first, the launch sheet is for. The first, unless
+    /// one already on screen is still waiting: that one keeps the sheet until the person closes
+    /// it, and the newcomer takes its turn after. Swapping it away would close a screen still at
+    /// work; Add Music's upload runs in its sheet and stops when the sheet goes.
+    /// An item the model has replaced is no longer waiting, so a newer document still takes over
+    /// from an older one.
+    func next(among waiting: [Item]) -> Item? {
+        if let shown, appeared, waiting.contains(shown) { return shown }
+        return waiting.first
     }
 
     /// What the launch sheet (`RootTabView`) holds.
     enum LaunchContent: Equatable {
-        case importDocument(URL)
+        case importDocument(Item)
         case whatsNew
     }
 
     /// The import once it has been handed over; What's New only with no document pending, so
     /// the notes wait for the next launch rather than take the sheet a document is waiting for.
-    func launchContent(pending: URL?, whatsNewWanted: Bool) -> LaunchContent? {
+    func launchContent(pending: Item?, whatsNewWanted: Bool) -> LaunchContent? {
         if let shown { return .importDocument(shown) }
         if pending != nil { return nil }
         return whatsNewWanted ? .whatsNew : nil
@@ -114,7 +130,7 @@ struct ImportPresentation: Equatable {
         case nothing
     }
 
-    func closed(pending: URL?, whatsNewWanted: Bool) -> Closed {
+    func closed(pending: Item?, whatsNewWanted: Bool) -> Closed {
         if let pending { return shown == pending && appeared ? .endImport : .keepImport }
         return whatsNewWanted ? .markWhatsNewShown : .nothing
     }

@@ -70,7 +70,7 @@ class MacAssociationTests(unittest.TestCase):
         # The real "Baton Mac Developer ID" profile grants the capability as the string "*".
         self.profile["Entitlements"][subject.DOMAIN_KEY] = "*"
         self.assertEqual(self.claims()[subject.DOMAIN_KEY], subject.DOMAINS)
-        for grant in ["applinks:batonmusic.app", "", ["applinks:batonmusic.app"]]:
+        for grant in ["applinks:batonmusic.app", "", ["applinks:foreign.example"]]:
             with self.subTest(grant=grant):
                 self.profile["Entitlements"][subject.DOMAIN_KEY] = grant
                 with self.assertRaises(subject.QualificationError): self.claims()

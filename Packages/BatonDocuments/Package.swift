@@ -12,10 +12,12 @@ import PackageDescription
 let package = Package(
     name: "BatonDocuments",
     platforms: [.macOS(.v15), .iOS(.v18)],
-    products: [.library(name: "BatonDocuments", targets: ["BatonDocuments"])],
+    products: [.library(name: "BatonDocuments", targets: ["BatonDocuments"]),
+               .library(name: "BatonLiveTestSupport", targets: ["BatonLiveTestSupport"])],
     targets: [
         .target(name: "BatonDocuments"),
-        .testTarget(name: "BatonDocumentsTests", dependencies: ["BatonDocuments"],
+        .target(name: "BatonLiveTestSupport"),
+        .testTarget(name: "BatonDocumentsTests", dependencies: ["BatonDocuments", "BatonLiveTestSupport"],
                     // The dialogue-cast gold labels and cast sheet for the sample (ids and the first
                     // few characters of each quote only; the book itself is never checked in).
                     resources: [.copy("Fixtures")]),

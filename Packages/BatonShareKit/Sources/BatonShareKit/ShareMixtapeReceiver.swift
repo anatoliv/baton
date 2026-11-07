@@ -17,7 +17,7 @@ public struct ShareMixtapeReceiver: Sendable {
     }
     public let base: URL
     private let transport: any ShareReceiverTransport
-    public init(base: URL = ShareLink.defaultBase, transport: any ShareReceiverTransport = BoundedShareReceiverTransport()) throws {
+    public init(base: URL, transport: any ShareReceiverTransport = BoundedShareReceiverTransport()) throws {
         self.base = try ShareReceiverClient(base: base, transport: transport).base
         self.transport = transport
     }

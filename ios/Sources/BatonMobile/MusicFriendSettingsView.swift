@@ -51,24 +51,24 @@ struct MusicFriendSettingsView: View {
 
     // MARK: Sections
 
+    /// The friend's "Baton server" route uses the server set up in Settings → Baton server,
+    /// the same address and token the books and shared settings use (Lane B,
+    /// specs/self-hosted-services-gating.md). Edited there, not here.
     private var gatewaySection: some View {
         Section {
-            TextField("https://baton.home.example", text: $config.gatewayURL)
-                .textContentType(.URL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            if secretsUnlocked {
-                SecureField("Baton server token", text: $config.gatewayToken)
-            } else {
-                LockedSecretRow(label: "Baton server token", isSet: !config.gatewayToken.isEmpty) {
-                    await unlockSecrets()
+            NavigationLink {
+                BatonServerSettingsView(config: config, model: model)
+            } label: {
+                LabeledContent {
+                    Text(BatonServerSettingsView.summary(config)).foregroundStyle(.secondary)
+                } label: {
+                    Label("Baton Server", systemImage: "server.rack")
                 }
             }
         } header: {
             Text("Baton server")
         } footer: {
-            Text("The address and token from your Baton server's setup. The same server also makes books and keeps your place and settings in step between devices. Give just the host and port, such as http://192.0.2.10:8788. Unlike the model provider below, this one does not want a /v1 on the end, and Baton will drop one if you paste it.")
+            Text("The music friend answers from the Baton server set up in Settings → Baton server.")
         }
     }
 
@@ -266,7 +266,7 @@ struct MusicFriendSettingsView: View {
 ///
 /// Shows *whether* a secret is set without showing it: "not set" is information the user
 /// needs to debug their setup, and it isn't sensitive.
-private struct LockedSecretRow: View {
+struct LockedSecretRow: View {
     let label: String
     let isSet: Bool
     let unlock: () async -> Void

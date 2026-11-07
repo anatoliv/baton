@@ -160,6 +160,16 @@ struct ShareBookSheet: View {
     }
 
     var body: some View {
+        // Until a share server is set up, Share… explains what it needs and nothing else runs:
+        // no fetch, no seal, no `config`, no App Attest (specs/self-hosted-services-gating.md).
+        if SongSharing.shared.isSetUp {
+            composerBody
+        } else {
+            ShareServerNeededView(title: "Share Book")
+        }
+    }
+
+    private var composerBody: some View {
         NavigationStack {
             Form {
                 Section { preview }
@@ -405,22 +415,22 @@ struct ShareBookSheet: View {
             // The first-share disclosure, as for a song: nothing leaves the device until Create Link.
             if !disclosureSeen {
                 Text(sendsWholeBook
-                    ? "Sharing uploads an encrypted copy of this book's audio to Baton's share service. The book's text is included only when Include the text for read-along is on; otherwise it stays on this device. It is deleted at expiry unless you allow review preservation above. Baton can't play it: the key is in the link you send."
-                    : "Sharing uploads an encrypted copy of these chapters' audio to Baton's share service. The book's text stays on this device. It is deleted at expiry unless you allow review preservation above. Baton can't play it: the key is in the link you send.")
+                    ? "Sharing uploads an encrypted copy of this book's audio to your share server. The book's text is included only when Include the text for read-along is on; otherwise it stays on this device. It is deleted at expiry unless you allow review preservation above. The server can't play it: the key is in the link you send."
+                    : "Sharing uploads an encrypted copy of these chapters' audio to your share server. The book's text stays on this device. It is deleted at expiry unless you allow review preservation above. The server can't play it: the key is in the link you send.")
             }
         }
     }
 
     @ViewBuilder private func doneSection(_ record: ShareLedger.Record) -> some View {
         if let url = URL(string: record.link) {
-            let message = SharePresentation.message(title: record.title, artist: book.author ?? "", note: note, link: url)
+            let message = SharePresentation.message(note: note)
             Section {
                 Text(record.link)
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
                     .lineLimit(2)
                     .accessibilityIdentifier("book-share-result-link")
-                ShareLink(item: url, subject: Text(record.title), message: Text(message)) {
+                ShareLink(item: url, subject: Text(record.title), message: message.map { Text($0) }) {
                     Label("Send…", systemImage: "square.and.arrow.up")
                 }
                 Button {
@@ -430,7 +440,7 @@ struct ShareBookSheet: View {
                     Label(copied ? "Copied" : "Copy Link", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
             } footer: {
-                Text("\(SharePresentation.expiry(record.expiresAt)). Find it again, see who listened, or revoke it in Settings → Shared Links.")
+                Text("\(SharePresentation.expiry(record.expiresAt)). Find it again, see who listened, or revoke it in \(SharedLinksLocation.path).")
             }
         }
     }

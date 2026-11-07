@@ -53,6 +53,10 @@ final class MobileAudioSession {
     /// one of the concrete costs of the engine on iOS, not an abstraction.
     var onMediaServicesReset: (@MainActor () -> Void)?
 
+    /// The Sound Machine, which a call pauses and its end resumes, and which stops at once when
+    /// the headphones go.
+    weak var soundMachine: SoundMachinePlayer?
+
     init(controller: StreamingPlaybackController) {
         self.controller = controller
         admissionObserver = controller.observePlaybackAdmission { [weak self] in self?.libraryWillStart() }
@@ -89,6 +93,16 @@ final class MobileAudioSession {
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             sessionLog.error("setActive failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// The Sound Machine is starting: the same long-form session, made active. It does not tell
+    /// received playback that the library is starting, since the music may go on under it.
+    func activateForSoundMachine() {
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            sessionLog.error("setActive for the sound machine failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -153,6 +167,8 @@ final class MobileAudioSession {
         }
         receivedCallback?(.mediaServicesReset)
         wasPlayingBeforeInterruption = false
+        // Its engine is a dead handle now: drop it, and the next start makes a new one.
+        soundMachine?.discardOutput()
         onMediaServicesReset?()
     }
 
@@ -162,6 +178,7 @@ final class MobileAudioSession {
         switch type {
         case .began:
             receivedCallback?(.interrupted)
+            soundMachine?.suspend()
             if controller.isPlaying {
                 wasPlayingBeforeInterruption = true
                 controller.pause()
@@ -174,6 +191,8 @@ final class MobileAudioSession {
                 wasPlayingBeforeInterruption = false
             }
         case .ended:
+            // It was playing when the call came (`suspend` holds only a playing machine).
+            soundMachine?.resumeAfterSuspension()
             guard receivedOwnership.allowsLibraryResume else {
                 wasPlayingBeforeInterruption = false
                 return
@@ -211,6 +230,8 @@ final class MobileAudioSession {
             if genuinelyGone {
                 receivedCallback?(.routeRemoved)
                 if controller.isPlaying { controller.pause() }
+                // At once: a fade would play out of the speaker at the headphones' level.
+                soundMachine?.stopNow()
             }
         default:
             break

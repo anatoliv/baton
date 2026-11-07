@@ -62,7 +62,7 @@ struct ScrobbleSettingsView: View {
                     Button("Authorize in browser…") {
                         Task {
                             await model.lastfm.beginAuth()
-                            awaitingLastfmAuth = true
+                            awaitingLastfmAuth = model.lastfm.pendingToken != nil
                         }
                     }
                     .disabled(!model.lastfm.hasCredentials)
@@ -71,9 +71,13 @@ struct ScrobbleSettingsView: View {
                         Button("I've approved it, finish") {
                             Task {
                                 await model.lastfm.completeAuth()
-                                awaitingLastfmAuth = false
+                                awaitingLastfmAuth = model.lastfm.pendingToken != nil
                             }
                         }
+                    }
+                    if let problem = model.lastfm.authProblem {
+                        Label(problem, systemImage: "exclamationmark.triangle")
+                            .font(.callout).foregroundStyle(.orange)
                     }
                 }
             } header: {

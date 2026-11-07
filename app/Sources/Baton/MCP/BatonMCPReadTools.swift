@@ -43,7 +43,11 @@ enum BatonMCPReadTools {
             `source` (the site, app or file name). It labels the reading and, when the user \
             has per-app voices on, chooses the voice. `gist: true` summarizes first and reads \
             the summary, which needs a model configured in Baton's Remote settings. Reading \
-            starts immediately and returns straight away, and it is not persisted anywhere. \
+            starts immediately and returns straight away. It is not saved, with three \
+            exceptions: the user can keep a reading in Clippings or save it as an audio file, and \
+            a reading stopped part-way is kept automatically, as its cleaned text, so the user can \
+            resume it (up to \(UnfinishedReadings.maximumEntries), for \
+            \(Int(UnfinishedReadings.retention / 86_400)) days or until they forget them). \
             Send several and they are read one after another in the order they arrived, so \
             handing over three articles reads all three rather than only the last.
             """,

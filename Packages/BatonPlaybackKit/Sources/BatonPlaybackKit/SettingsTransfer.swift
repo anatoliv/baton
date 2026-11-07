@@ -50,6 +50,10 @@ public enum SettingsTransfer {
         "baton.settings.selectedCategory",              // which Settings tab was open
         "baton.speech.history",                         // spoken-summary history (session data, not a setting)
         "tonebox.music.downloadFolder",                 // a path that may not exist on the target
+        // The Sound Machine's own sounds: a list of files only this device has. Carried, it
+        // replaced the receiver's list and left the sender's as silent layers.
+        // Their layers inside `baton.soundMachine.v1` still travel and are dropped on arrival.
+        "baton.soundMachine.custom.v1",
     ]
 
     /// True for a `UserDefaults` key that is a durable, exportable preference.

@@ -18,7 +18,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 GROUP="${1:-all}"
-case "$GROUP" in all|gateway-packages) ;; *) echo "usage: $0 [gateway-packages]" >&2; exit 2 ;; esac
+case "$GROUP" in all|gateway-packages|service-hosts) ;; *) echo "usage: $0 [gateway-packages|service-hosts]" >&2; exit 2 ;; esac
 
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); printf '\033[32mok    %s\033[0m\n' "$1"; }
@@ -186,6 +186,62 @@ printf 'import XCTest\nfinal class A: XCTestCase { let app = XCUIApplication.bat
   > "$WORK/uitest-helper/AUITests.swift"
 expect_uitest clean "$WORK/uitest-helper" "the helper and a springboard app are not flagged"
 expect_uitest clean "ios/Tests/BatonMobileUITests" "the real phone UI tests all launch with preference sync off"
+
+# 6b. An app-hosted Mac test must not write the standard defaults domain, which in
+#     BatonTests is the owner's real io.tonebox.baton (2026-10-22). Planted through
+#     BATON_PREFS_LINT_SRC, so the tree feeds this lint alone. The first plant is the exact
+#     StreamingPlaybackControllerTests shape that ran in the gate.
+expect_prefs() {   # $1 = "clean"|"dirty", $2 = dir, $3 = name
+  BATON_PREFS_LINT_SRC="$2" LINT_ONLY=1 ./scripts/test.sh >/dev/null 2>&1; local rc=$?
+  if [ "$1" = clean ]; then
+    [ "$rc" -eq 0 ] && ok "$3" || bad "$3 (expected pass, got $rc)"
+  else
+    [ "$rc" -ne 0 ] && ok "$3" || bad "$3 (expected FAIL, lint passed)"
+  fi
+}
+plant_prefs() {   # $1 = case name, $2 = one line of Swift inside a test method
+  mkdir -p "$WORK/prefs-$1"
+  printf 'import XCTest\nfinal class P: XCTestCase {\n  func testIt() {\n    %s\n  }\n}\n' "$2" \
+    > "$WORK/prefs-$1/PTests.swift"
+}
+plant_prefs streaming 'UserDefaults.standard.set(true, forKey: StreamingPlaybackController.offlineModeKey)'
+expect_prefs dirty "$WORK/prefs-streaming" "W-24: the offline-mode write that hit the owner's prefs is caught"
+plant_prefs defer-remove 'defer { UserDefaults.standard.removeObject(forKey: "k") }'
+expect_prefs dirty "$WORK/prefs-defer-remove" "W-24: a removeObject on .standard in a defer is caught"
+plant_prefs bound 'let d = UserDefaults.standard; d.set(1, forKey: "k")'
+expect_prefs dirty "$WORK/prefs-bound" "W-24: binding .standard to a variable is caught"
+plant_prefs objc 'NSUserDefaults.standardUserDefaults().setObject(1, forKey: "k")'
+expect_prefs dirty "$WORK/prefs-objc" "W-24: standardUserDefaults is caught"
+plant_prefs argument 'let s = MusicDownloadStore(defaults: .standard)'
+expect_prefs dirty "$WORK/prefs-argument" "W-24: passing .standard as a defaults: argument is caught"
+plant_prefs appstorage '@AppStorage("k") var k = false'
+expect_prefs dirty "$WORK/prefs-appstorage" "W-24: @AppStorage without a store is caught"
+plant_prefs cfprefs 'CFPreferencesSetAppValue("k" as CFString, nil, kCFPreferencesCurrentApplication)'
+expect_prefs dirty "$WORK/prefs-cfprefs" "W-24: CFPreferencesSetAppValue is caught"
+plant_prefs suite 'UserDefaults(suiteName: "io.tonebox.baton")?.set(1, forKey: "k")'
+expect_prefs dirty "$WORK/prefs-suite" "W-24: a suite named after the app's own domain is caught"
+plant_prefs shell 'run("defaults write io.tonebox.baton k -bool YES")'
+expect_prefs dirty "$WORK/prefs-shell" "W-24: defaults write io.tonebox.baton is caught"
+mkdir -p "$WORK/prefs-clean"
+cat > "$WORK/prefs-clean/PTests.swift" <<'SWIFT'
+import XCTest
+final class P: XCTestCase {
+  // UserDefaults.standard.set(1, forKey: "k") in a comment is not a write
+  func testIt() {
+    let suite = ThrowawayDefaults.make("p")
+    StreamingPlaybackController.offlineModeDefaults = suite
+    defer { StreamingPlaybackController.offlineModeDefaults = BatonStorage.defaults }
+    let before = UserDefaults.standard.bool(forKey: "k")
+    XCTAssertEqual(UserDefaults.standard.string(forKey: "k"), nil)
+    @AppStorage("k", store: suite) var k = false
+    let limits = ShareBookLimits(limits: .standard)
+    run("defaults read io.tonebox.baton.tests.x")
+    _ = (before, limits)
+  }
+}
+SWIFT
+expect_prefs clean "$WORK/prefs-clean" "W-24: reads, seams, a stored @AppStorage and other .standard values pass"
+expect_prefs clean "app/Tests/BatonTests" "W-24: the real Mac tests write no standard-domain preference"
 
 # 6. An internal task, the Linux-import lint. It drives the SAME real block via a second
 # override, BATON_IMPORT_LINT_SRC, so a planted tree here does not also feed the an internal task/
@@ -588,7 +644,55 @@ fi
 
 fi
 
+# --- Service hosts: exercise the real canonical lint block over planted source roots ------
+if [ "$GROUP" = all ] || [ "$GROUP" = service-hosts ]; then
+host_root="$WORK/service-hosts"
+expect_host() {   # expected verdict, source text, label, optional repository-relative file
+  local expected="$1" code="$2" label="$3" file="${4:-Shared/Client.swift}" out rc
+  rm -rf "$host_root"
+  mkdir -p "$host_root/$(dirname "$file")"
+  printf '%s\n' "$code" >"$host_root/$file"
+  out="$(BATON_HOST_LINT_SRC="$host_root" LINT_ONLY=1 ./scripts/test.sh 2>&1)"; rc=$?
+  if [ "$expected" = clean ]; then
+    [ "$rc" = 0 ] && ok "$label" || bad "$label (expected clean, got $rc: $out)"
+  elif [ "$rc" != 0 ] && grep -q 'lint: an unapproved compiled service host' <<<"$out"; then
+    ok "$label"
+  else
+    bad "$label (expected host lint refusal, got $rc: $out)"
+  fi
+}
+expect_host clean 'let base = configuredURL' "service hosts: configured addresses need no literal host"
+expect_host dirty 'let client = ShareClient(base: URL(string: "https://batonmusic.app")!)' "service hosts: developer upload default is refused"
+expect_host dirty 'let client = ShareClient(base: URL(string: "https://batonmusic.app")!)' "service hosts: website-file scope cannot authorize a client base" app/Sources/Baton/Shell/Music/BatonSettingsView.swift
+expect_host clean 'Link("Website", destination: URL(string: "https://batonmusic.app")!)' "service hosts: approved website link stays allowed" app/Sources/Baton/Shell/Music/BatonSettingsView.swift
+expect_host dirty 'let url = URL(string: "https://batonmusic.app")!' "service hosts: a website host cannot move into another file"
+expect_host dirty 'let host = "http://127.0.0.1:\(port)"' "service hosts: a runtime port cannot hide a literal loopback host"
+expect_host dirty 'var host: String { stored ?? "http://127.0.0.1:8880" }' "service hosts: loopback fallback getter is refused"
+expect_host dirty 'var host: String { stored ?? "http://127.0.0.1:8880" }' "service hosts: a detection file cannot add a fallback getter" Packages/BatonDocuments/Sources/BatonDocuments/LocalModelServers.swift
+expect_host dirty $'var host: String {\n stored ??\n "http://127.0.0.1:8880"\n}' "service hosts: multiline detection-file fallback is refused" Packages/BatonDocuments/Sources/BatonDocuments/LocalModelServers.swift
+expect_host dirty $'let client = ShareClient(\n base: URL(string: "https://batonmusic.app")!)' "service hosts: multiline client base is refused" app/Sources/Baton/Shell/Music/BatonSettingsView.swift
+expect_host dirty 'let base = "HTTPS://unlisted.example"' "service hosts: URL schemes are case insensitive"
+expect_host clean 'public static let kokoroPlaceholder = "http://127.0.0.1:8880"' "service hosts: approved speech placeholder stays a placeholder" Packages/BatonSpeech/Sources/BatonSpeech/SpeechConfig.swift
+expect_host dirty 'var host: String { stored ?? "http://127.0.0.1:8880" }' "service hosts: speech file does not authorize an effective default" Packages/BatonSpeech/Sources/BatonSpeech/SpeechConfig.swift
+expect_host clean $'#if DEBUG\nlet base = "http://127.0.0.1:9/1"\n#endif' "service hosts: DEBUG-only loopback is permitted"
+expect_host dirty $'#if DEBUG\nlet fine = 1\n#else\nlet base = "http://127.0.0.1:8880"\n#endif' "service hosts: the release side of DEBUG is refused"
+expect_host dirty $'#if DEBUG || os(macOS)\nlet base = "http://127.0.0.1:8880"\n#endif' "service hosts: DEBUG disjunction does not guard Release"
+expect_host dirty $'#if canImport(DEBUG)\nlet base = "http://127.0.0.1:8880"\n#endif' "service hosts: a module name is not a DEBUG fence"
+tail_host="box.tail1234.ts"; tail_host="$tail_host.net"
+expect_host dirty "let base = \"https://$tail_host\"" "service hosts: a tailnet endpoint is refused"
+private_host="172.$((8 + 12)).4.5"
+expect_host dirty "let base = \"https://$private_host\"" "service hosts: private IPv4 endpoint is refused"
+expect_host dirty '<plist><dict><key>Base</key><string>https://unlisted.example</string></dict></plist>' "service hosts: plist literals are scanned" app/Sources/Service.plist
+expect_host dirty 'BASE = https://unlisted.example' "service hosts: xcconfig literals are scanned" ios/Sources/Service.xcconfig
+expect_host dirty 'let base = "https://unlisted.example"' "service hosts: package sources are scanned" Packages/Fixture/Sources/Fixture/Client.swift
+expect_host dirty 'let base = "https://unlisted.example"' "service hosts: Watch sources are scanned" watch/Sources/Client.swift
+expect_host dirty 'let base = "https://unlisted.example"' "service hosts: a source-less override fails closed" outside/Fine.swift
+many_hosts="$(python3 -c 'print("let base = \"https://unlisted.example\"\n" * 8000)')"
+expect_host dirty "$many_hosts" "service hosts: 8000 violations cannot fail open"
+fi
+
 # --- Every gateway build and deploy copies every package the gateway reaches ----------
+if [ "$GROUP" != service-hosts ]; then
 #
 # The document-clippings merge added BatonDocuments to three of the five places that copy the
 # gateway's sibling packages, and baton-share's image stopped building. Plant a tree whose five
@@ -673,6 +777,7 @@ printf 'git -C "$REPO" archive "$REVISION" "Packages/AKit Packages/BKit\n' \
 expect_gateway_pkg dirty "$WORK/gw-archive-invalid" "W-23: unreadable archive arguments fail closed"
 
 expect_gateway_pkg clean "." "W-23: the real tree's five places agree with the real manifests"
+fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

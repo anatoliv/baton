@@ -9,7 +9,7 @@ import XCTest
 
 /// Synthetic keys/certificates only. Shared by the independent receipt suite.
 enum AppAttestTestFixture {
-    static let policy = AppAttestConfiguration(appID: "ABCDEFGHIJ.io.fixture.baton", environment: "development", audience: ShareLink.defaultBase.absoluteString,
+    static let policy = AppAttestConfiguration(appID: "ABCDEFGHIJ.io.fixture.baton", environment: "development", audience: "https://batonmusic.app",
         bundleVersions: ["123"], validationCategories: [1])
     static func root(_ key: P256.Signing.PrivateKey, now: Date, name: String = "Synthetic App Attest Root") throws -> Certificate {
         let dn = try DistinguishedName { CommonName(name) }

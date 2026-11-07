@@ -6,7 +6,7 @@ final class ShareToolHandoffTests: XCTestCase {
     func testNamedRecipientProducesDraftAndPreservesEntireFragment() throws {
         let recipient = try ShareToolHandoff.recipient(from: ["recipient": "  Maya  "])
         let link = ShareLink(id: Base64URL.encode(Data(repeating: 1, count: 16)),
-                             key: Data(repeating: 2, count: ShareCrypto.keyLength)).url().absoluteString
+                             key: Data(repeating: 2, count: ShareCrypto.keyLength)).url(base: URL(string: "https://batonmusic.app")!).absoluteString
         let result = ShareToolHandoff.result(link: link, title: "Blue", artist: "Artist",
                                              expiresAt: Date(timeIntervalSince1970: 100), recipient: recipient)
         XCTAssertEqual(result["delivery_status"], "not_sent")

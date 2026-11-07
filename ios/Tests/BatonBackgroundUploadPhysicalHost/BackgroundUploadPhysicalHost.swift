@@ -77,7 +77,9 @@ final class BackgroundUploadPhysicalHost: UIResponder, UIApplicationDelegate {
     private var events: [String: [Event]] = [:]
     private let status = UILabel()
     private let launchGeneration = UUID().uuidString
-    private let origin = URL(string: "https://dev.batonmusic.app")!
+    // Dedicated LAN TLS preserves the actual peer; NPM's Docker userland proxy
+    // collapses every connection to its bridge gateway.
+    private let origin = URL(string: "https://dev.batonmusic.app:8443")!
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -184,7 +186,11 @@ final class BackgroundUploadPhysicalHost: UIResponder, UIApplicationDelegate {
                 let engine = try attach(name); capture(name, "explicit-start")
                 status.text = "Uploading synthetic payload. Home/lock counts only while a job is pending."
                 _ = try await engine.enqueue(prepared, client: ShareClient(base: origin, secret: bearer),
-                    songID: "synthetic-background-upload", title: "Synthetic background upload", artist: "Baton probe")
+                    songID: "synthetic-background-upload", title: "Synthetic background upload", artist: "Baton probe",
+                    onHandOff: { [weak self] in
+                        self?.capture(name, "durable-handoff")
+                        self?.status.text = "Durable transfer handed off. Go Home while pending."
+                    })
                 status.text = "Synthetic upload completed. Verify receipts."
             } catch { status.text = "Case stopped. Synthetic evidence retained; do not repeat automatically." }
         }

@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import BatonLiveTestSupport
 @testable import BatonAgentKit
 import BatonDocuments
 import BatonSubsonicModels
@@ -13,6 +14,9 @@ import BatonSubsonicModels
 /// answers a trivial prompt first, because a host that is up but still loading answers nonsense
 /// (CLAUDE.md, *The conversation eval*).
 final class TranscriptSummarizerLiveTests: XCTestCase {
+    private let session = LiveModelAdmission.session(
+        metricsURL: ProcessInfo.processInfo.environment["BATON_LIVE_MODEL_METRICS_URL"])
+
     private func liveConfig() async throws -> RemoteControlSettings.NaturalLanguageConfig {
         guard let model = ProcessInfo.processInfo.environment["BATON_LIVE_OLLAMA_MODEL"] else {
             throw XCTSkip("set BATON_LIVE_OLLAMA_MODEL to run against a real model")
@@ -27,7 +31,7 @@ final class TranscriptSummarizerLiveTests: XCTestCase {
         let probe = try HTTPModelClient.request(for: TranscriptSummarizer.modelSource(for: config),
                                                 system: "Answer with one word.", user: "Say OK.", apiKey: nil,
                                                 timeout: 120, temperature: nil)
-        guard let answer = try? await HTTPModelClient.send(probe, provider: .openAICompatible),
+        guard let answer = try? await HTTPModelClient.send(probe, provider: .openAICompatible, session: session),
               answer.lowercased().contains("ok") else {
             throw XCTSkip("\(model) at \(config.baseURL) did not answer a trivial prompt; not measurable")
         }
@@ -45,7 +49,16 @@ final class TranscriptSummarizerLiveTests: XCTestCase {
         ])
 
         let started = Date()
-        let summary = try await TranscriptSummarizer.summarize(transcript, config: config, windowSeconds: 300)
+        let summary: Summary
+        do {
+            summary = try await TranscriptSummarizer.summarize(
+                transcript, config: config, windowSeconds: 300, session: session)
+        } catch {
+            if let reason = await LiveModelAdmission.shared.reason() {
+                throw XCTSkip("live test yielded: " + reason)
+            }
+            throw error
+        }
         let seconds = Date().timeIntervalSince(started)
 
         XCTAssertEqual(summary.sections.count, 2, "one section per window")

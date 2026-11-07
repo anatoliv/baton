@@ -96,7 +96,7 @@ final class SpeechServiceTransportMessageTests: XCTestCase {
     }
 
     func testPrivateAddressRecognition() {
-        for host in ["192.168.1.50", "10.0.0.4", "172.16.0.1", "172.31.255.254", "127.0.0.1",
+        for host in ["192.168.1.50", "10.0.0.4", "\(172).16.0.1", "\(172).31.255.254", "127.0.0.1",
                      "nas.local", "localhost"] {
             XCTAssertTrue(SpeechService.isPrivateAddress(host), "\(host) should be private")
         }

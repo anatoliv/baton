@@ -51,17 +51,17 @@ class AttachBuildTests(unittest.TestCase):
             attach.main()
 
     def client(self, membership):
-        return FakeClient({"apps/APP/builds": page([BUILD]),
-                           "apps/APP/betaGroups": page([GROUP]),
-                           "betaGroups/GROUP/builds": membership})
+        return FakeClient({"apps/APP/builds?limit=200": page([BUILD]),
+                           "apps/APP/betaGroups?limit=200": page([GROUP]),
+                           "betaGroups/GROUP/builds?limit=200": membership})
 
     def test_finds_build_on_second_page(self):
-        client = FakeClient({"apps/APP/builds": page([], link("apps/APP/builds?cursor=two")),
+        client = FakeClient({"apps/APP/builds?limit=200": page([], link("apps/APP/builds?cursor=two")),
                              "apps/APP/builds?cursor=two": page([BUILD])})
         self.assertEqual(attach.find_build(client, "APP", "wanted"), BUILD)
 
     def test_internal_group_may_be_on_second_page(self):
-        client = FakeClient({"apps/APP/betaGroups": page([], link("apps/APP/betaGroups?cursor=two")),
+        client = FakeClient({"apps/APP/betaGroups?limit=200": page([], link("apps/APP/betaGroups?cursor=two")),
                              "apps/APP/betaGroups?cursor=two": page([GROUP])})
         self.assertEqual(attach.internal_group(client, "APP"), "GROUP")
 
@@ -93,15 +93,56 @@ class AttachBuildTests(unittest.TestCase):
                 self.assertEqual(client.posts, [])
 
     def test_page_bound_stops_before_post(self):
-        path = "betaGroups/GROUP/builds"
+        path = "betaGroups/GROUP/builds?limit=200"
         client = self.client(page([], link(path)))
         with self.assertRaises(attach.ASCError):
             self.run_main(client)
         self.assertLessEqual(client.gets.count(path), 20)
         self.assertEqual(client.posts, [])
 
+    def test_repeated_ids_refused_before_attachment(self):
+        client = self.client(page([BUILD], link("betaGroups/GROUP/builds?cursor=two")))
+        client.responses["betaGroups/GROUP/builds?cursor=two"] = page([BUILD])
+        with self.assertRaises(attach.ASCError):
+            self.run_main(client)
+        self.assertEqual(client.posts, [])
+
+    def test_incomplete_total_refused_before_attachment(self):
+        membership = page([])
+        membership["meta"] = {"paging": {"total": 1}}
+        client = self.client(membership)
+        with self.assertRaises(attach.ASCError):
+            self.run_main(client)
+        self.assertEqual(client.posts, [])
+
+    def test_changing_total_refused(self):
+        first = page([BUILD], link("apps/APP/builds?cursor=two"))
+        first["meta"] = {"paging": {"total": 2}}
+        second = page([{"id": "SECOND", "attributes": {"version": "other"}}])
+        second["meta"] = {"paging": {"total": 3}}
+        client = FakeClient({"apps/APP/builds?limit=200": first,
+                             "apps/APP/builds?cursor=two": second})
+        with self.assertRaises(attach.ASCError):
+            attach.rows(client, "apps/APP/builds")
+
+    def test_large_complete_collection_follows_next(self):
+        items = [{"id": str(i), "attributes": {"version": str(i)}} for i in range(201)]
+        first = page(items[:200], link("apps/APP/builds?cursor=two"))
+        first["meta"] = {"paging": {"total": 201}}
+        second = page(items[200:])
+        second["meta"] = {"paging": {"total": 201}}
+        client = FakeClient({"apps/APP/builds?limit=200": first,
+                             "apps/APP/builds?cursor=two": second})
+        self.assertEqual(attach.rows(client, "apps/APP/builds"), items)
+        self.assertEqual(client.gets, ["apps/APP/builds?limit=200", "apps/APP/builds?cursor=two"])
+
+    def test_explicit_page_size_is_preserved(self):
+        client = FakeClient({"apps/APP/builds?limit=1": page([BUILD])})
+        self.assertEqual(attach.rows(client, "apps/APP/builds?limit=1"), [BUILD])
+        self.assertEqual(client.gets, ["apps/APP/builds?limit=1"])
+
     def test_missing_build_remains_pending(self):
-        client = FakeClient({"apps/APP/builds": page([], link("apps/APP/builds?cursor=two")),
+        client = FakeClient({"apps/APP/builds?limit=200": page([], link("apps/APP/builds?cursor=two")),
                              "apps/APP/builds?cursor=two": page([])})
         self.assertIsNone(attach.find_build(client, "APP", "wanted"))
         self.assertEqual(len(client.gets), 2)

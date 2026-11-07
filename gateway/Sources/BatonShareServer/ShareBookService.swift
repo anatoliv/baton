@@ -118,6 +118,7 @@ extension ShareService {
 
     private func createBook(_ request: HTTPRequestMessage, sharer: Sharer, who: ShareRequester) throws -> ShareResponse {
         guard config.enabled else { return .error(503, "share_disabled", "Sharing is paused for now.") }
+        if let denial = allowlistDenial(sharerID: sharer.id) { return denial }
         if let denial = try enforcementCreateDenial(sharer) { return denial }
         guard request.body.count <= Self.maxBookCreateBodyBytes, UniqueJSONKeys.validate(request.body),
               let body = try? JSONDecoder().decode(CreateBookRequest.self, from: request.body) else { return .error(400, "invalid", "Not a bounded book request.") }
@@ -208,6 +209,7 @@ extension ShareService {
     private func patchBook(_ request: HTTPRequestMessage, record: ShareRecord) throws -> ShareResponse {
         if let denial = try enforcementWriteDenial(record) { return denial }
         guard record.status == .pending || record.status == .ready, let body = try? JSONDecoder().decode(PatchShareRequest.self, from: request.body) else { return .error(409, "state", "This book cannot be changed.") }
+        if body.extendBySeconds != nil, let denial = allowlistDenial(sharerID: record.sharerID) { return denial }
         if let cap = body.playCap {
             guard (1 ... config.limits.maxBookListeners).contains(cap) else { throw ShareValidationError("playCap", "must be from 1 to \(config.limits.maxBookListeners)") }
         }

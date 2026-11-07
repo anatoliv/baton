@@ -43,10 +43,10 @@ final class ShareReceiverTests: XCTestCase {
     }
     func testTrustedRoutesRejectConfusableHostsCredentialsQueriesAndEncodedPaths() {
         let suffix = "/s/\(id)#\(Base64URL.encode(key))"
-        for host in ["batonmusic.app", "baton.tonebox.io", "www.batonmusic.app"] {
+        for host in ["batonmusic.app", "www.batonmusic.app"] {
             XCTAssertEqual(ShareInvitation(url: URL(string: "https://\(host)\(suffix)")!)?.key, key)
         }
-        for prefix in ["http://batonmusic.app", "https://batonmusic.app.evil.invalid", "https://user@batonmusic.app", "https://batonmusic.app:444"] {
+        for prefix in ["https://baton.tonebox.io", "http://batonmusic.app", "https://batonmusic.app.evil.invalid", "https://user@batonmusic.app", "https://batonmusic.app:444"] {
             XCTAssertNil(ShareInvitation(url: URL(string: prefix + suffix)!))
             XCTAssertNil(ShareLink(url: URL(string: prefix + suffix)!))
         }
@@ -61,16 +61,16 @@ final class ShareReceiverTests: XCTestCase {
             XCTAssertNil(invitation.key)
             XCTAssertFalse(invitation.description.contains(Base64URL.encode(key)))
         }
-        let invitation = ShareInvitation(id: id, key: key)
-        XCTAssertEqual(invitation.browserURL.query, "web=1")
-        XCTAssertEqual(invitation.browserURL.fragment, Base64URL.encode(key))
-        XCTAssertNil(ShareInvitation(url: invitation.browserURL), "explicit browser choice must not loop back")
+        let invitation = ShareInvitation(id: id, key: key, origin: URL(string: "https://batonmusic.app")!)
+        XCTAssertEqual(invitation.browserURL()!.query, "web=1")
+        XCTAssertEqual(invitation.browserURL()!.fragment, Base64URL.encode(key))
+        XCTAssertNil(ShareInvitation(url: invitation.browserURL()!), "explicit browser choice must not loop back")
     }
     func testPrivateMetadataAuthenticatesBeforeReturningAndNoRequestCarriesKey() async throws {
         let metadata = ShareMetadata(title: "Private title", artist: "Artist", durationSeconds: 35)
         let sealed = try ShareCrypto.seal(JSONEncoder().encode(metadata), key: key, purpose: .meta)
         let stub = ReceiverStub([.init(status: 200, body: try payload(preview: nil, encryptedMeta: sealed.base64EncodedString()))])
-        let client = try ShareReceiverClient(transport: stub)
+        let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: stub)
         let result = try await client.details(ShareInvitation(id: id, key: key), platform: "ios")
         XCTAssertEqual(result.metadata, metadata)
         let requests = await stub.captured()
@@ -84,7 +84,7 @@ final class ShareReceiverTests: XCTestCase {
     func testWrongPrivateKeyFailsClosedAndReportsOnlyAllowlistedFailure() async throws {
         let sealed = try ShareCrypto.seal(JSONEncoder().encode(ShareMetadata(title: "Secret", durationSeconds: 30)), key: key, purpose: .meta)
         let stub = ReceiverStub([.init(status: 200, body: try payload(preview: nil, encryptedMeta: sealed.base64EncodedString())), .init(status: 204, body: Data())])
-        let client = try ShareReceiverClient(transport: stub)
+        let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: stub)
         do {
             _ = try await client.details(ShareInvitation(id: id, key: Data(repeating: 9, count: 16)), platform: "macos")
             XCTFail("unauthenticated private metadata escaped")
@@ -99,14 +99,14 @@ final class ShareReceiverTests: XCTestCase {
     func testAudioRequiresExactCiphertextSizeAndAudioPurposeAuthentication() async throws {
         let plaintext = Data("synthetic audio".utf8)
         let sealed = try ShareCrypto.seal(plaintext, key: key, purpose: .audio)
-        let client = try ShareReceiverClient(transport: ReceiverStub([.init(status: 200, body: sealed)]))
+        let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: 200, body: sealed)]))
         let opened = try await client.audio(ShareInvitation(id: id, key: key), expectedBytes: sealed.count)
         XCTAssertEqual(opened, plaintext)
         let wrongPurpose = try ShareCrypto.seal(plaintext, key: key, purpose: .art)
-        let wrong = try ShareReceiverClient(transport: ReceiverStub([.init(status: 200, body: wrongPurpose), .init(status: 204, body: Data())]))
+        let wrong = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: 200, body: wrongPurpose), .init(status: 204, body: Data())]))
         do { _ = try await wrong.audio(ShareInvitation(id: id, key: key), expectedBytes: wrongPurpose.count); XCTFail() }
         catch { XCTAssertEqual(error as? ShareReceiverClient.Failure, .incomplete) }
-        let oversized = try ShareReceiverClient(transport: ReceiverStub([.init(status: 200, body: sealed + Data([0]))]))
+        let oversized = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: 200, body: sealed + Data([0]))]))
         do { _ = try await oversized.audio(ShareInvitation(id: id, key: key), expectedBytes: sealed.count); XCTFail() }
         catch { XCTAssertEqual(error as? ShareReceiverClient.Failure, .tooLarge) }
     }
@@ -114,12 +114,12 @@ final class ShareReceiverTests: XCTestCase {
         let raw = Data(repeating: 7, count: ShareLimits.standard.maxArtBytes)
         let sealed = try ShareCrypto.seal(raw, key: key, purpose: .art)
         XCTAssertGreaterThan(sealed.count, raw.count)
-        let client = try ShareReceiverClient(transport: ReceiverStub([.init(status: 200, body: sealed)]))
+        let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: 200, body: sealed)]))
         let opened = try await client.artwork(ShareInvitation(id: id, key: key), encrypted: true)
         XCTAssertEqual(opened, raw)
 
         let tooMuch = try ShareCrypto.seal(raw + Data([0]), key: key, purpose: .art)
-        let oversized = try ShareReceiverClient(transport: ReceiverStub([.init(status: 200, body: tooMuch)]))
+        let oversized = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: 200, body: tooMuch)]))
         do { _ = try await oversized.artwork(ShareInvitation(id: id, key: key), encrypted: true); XCTFail() }
         catch { XCTAssertEqual(error as? ShareReceiverClient.Failure, .tooLarge) }
     }
@@ -128,12 +128,12 @@ final class ShareReceiverTests: XCTestCase {
         let invitation = ShareInvitation(id: id, key: key)
         for encrypted in [false, true] {
             let limit = ShareLimits.standard.maxArtBytes + (encrypted ? 4096 : 0)
-            let client = try ShareReceiverClient(transport: ReceiverStub([.init(status: 200, body: Data(repeating: 0, count: limit + 1))]))
+            let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: 200, body: Data(repeating: 0, count: limit + 1))]))
             do { _ = try await client.artwork(invitation, encrypted: encrypted); XCTFail() }
             catch { XCTAssertEqual(error as? ShareReceiverClient.Failure, .tooLarge) }
         }
         let sealed = try ShareCrypto.seal(Data([1, 2, 3]), key: key, purpose: .audio)
-        let client = try ShareReceiverClient(transport: ReceiverStub([.init(status: 200, body: sealed)]))
+        let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: 200, body: sealed)]))
         do { _ = try await client.artwork(invitation, encrypted: true); XCTFail() }
         catch { XCTAssertEqual(error as? ShareReceiverClient.Failure, .incomplete) }
     }
@@ -142,7 +142,7 @@ final class ShareReceiverTests: XCTestCase {
         let sealed = try ShareCrypto.seal(Data(repeating: 1, count: 100), key: key, purpose: .audio)
         var damaged = sealed; damaged[damaged.count - 1] ^= 1
         for bytes in [damaged, Data(sealed.dropLast())] {
-            let client = try ShareReceiverClient(transport: ReceiverStub([.init(status: 200, body: bytes), .init(status: 204, body: Data())]))
+            let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: 200, body: bytes), .init(status: 204, body: Data())]))
             do { _ = try await client.audio(ShareInvitation(id: id, key: key), expectedBytes: bytes.count); XCTFail("tampered stream escaped") }
             catch { XCTAssertEqual(error as? ShareReceiverClient.Failure, .incomplete) }
         }
@@ -189,18 +189,18 @@ final class ShareReceiverTests: XCTestCase {
                                         (410, Data(), .expired),
                                         (410, try JSONEncoder().encode(ShareErrorBody(error: "Ended", code: "play_cap")), .capped),
                                         (302, Data(), .unavailable)] {
-            let client = try ShareReceiverClient(transport: ReceiverStub([.init(status: status, body: body)]))
+            let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: status, body: body)]))
             do { _ = try await client.details(ShareInvitation(id: id, key: key), platform: "ios"); XCTFail() }
             catch { XCTAssertEqual(error as? ShareReceiverClient.Failure, expected) }
         }
-        let client = try ShareReceiverClient(transport: ReceiverStub([.init(status: 200, body: try payload(status: .pending))]))
+        let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: ReceiverStub([.init(status: 200, body: try payload(status: .pending))]))
         let pending = try await client.details(ShareInvitation(id: id, key: key), platform: "ios")
         XCTAssertEqual(pending.share.status, .pending)
     }
     func testPendingPollDoesNotCountAnotherAppOpen() async throws {
         let stub = ReceiverStub([.init(status: 200, body: try payload(status: .pending)),
                                  .init(status: 200, body: try payload())])
-        let client = try ShareReceiverClient(transport: stub)
+        let client = try ShareReceiverClient(base: URL(string: "https://batonmusic.app")!, transport: stub)
         let invitation = ShareInvitation(id: id, key: key)
         _ = try await client.details(invitation, platform: "ios")
         _ = try await client.details(invitation, platform: "ios", reportOpen: false)

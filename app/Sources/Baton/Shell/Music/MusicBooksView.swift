@@ -608,15 +608,26 @@ struct MusicBooksView: View {
     /// Pause or Resume while this book is the collection in it, else Resume from the book's
     /// place, or Play.
     private func mainAction(_ book: BookShelf.Book) -> BookTransport.Action {
-        BookTransport.action(model.music.collectionState(Self.source(book)),
-                             finished: book.finished, hasPosition: book.position != nil)
+        let state = model.music.collectionState(Self.source(book))
+        let usePlayer = BookTransport.usesPlayhead(
+            loadedChapter: state.isLoaded ? book.loadedChapter(nowPlayingID: model.music.nowPlaying?.id) : nil,
+            isPlaying: model.music.isPlaying, playhead: model.music.currentTime,
+            record: store.ledger.document(book.documentID),
+            lastChapter: book.chapters.last.flatMap { chapter in
+                chapter.item?.clipping.durationSeconds.map { (chapter.index, $0) }
+            })
+        return BookTransport.action(usePlayer ? state : .idle,
+                                    finished: book.finished, hasPosition: book.position != nil)
     }
 
-    /// Toggle the player for the book in it; queue any other book from its place. A book in the
-    /// player is never queued again: its saved place trails the playhead by up to five seconds,
-    /// so that jumped it back, and it offered "Previously…" in the middle of listening.
+    /// Pause immediately. Resume pulls the other device's place first, then keeps the
+    /// paused player unchanged unless that place has moved elsewhere.
     private func performMain(_ book: BookShelf.Book) {
-        if !model.music.toggleIfLoaded(Self.source(book)) { play(book) }
+        if model.music.collectionState(Self.source(book)) == .playing {
+            model.music.pause()
+        } else {
+            play(book, resumingLoaded: true)
+        }
     }
 
     /// A double-click (or the menu's first item) on a chapter row: the chapter in the player
@@ -636,29 +647,44 @@ struct MusicBooksView: View {
     /// and starts from the merged ledger: a Mac that stayed in front never pulls on
     /// its own, and played from its own older place. A slow or unreachable gateway starts the
     /// book from the place here. A tap on another chapter starts that chapter at once.
-    private func play(_ book: BookShelf.Book, fromChapter index: Int? = nil) {
+    private func play(_ book: BookShelf.Book, fromChapter index: Int? = nil, resumingLoaded: Bool = false) {
         guard BookPlacePull.resumes(fromChapter: index, placeChapter: book.position?.chapterIndex),
               let pull = model.bookPlacePull else {
-            playFromPlace(book, fromChapter: index)
+            playFromPlace(book, fromChapter: index, resumingLoaded: resumingLoaded)
             return
         }
         guard pullingPlace != book.documentID else { return }
         pullingPlace = book.documentID
+        let generation = model.music.stateGeneration
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(400))
             if pullingPlace == book.documentID { gettingPlace = book.documentID }
         }
         Task { @MainActor in
-            _ = await BookPlacePull.run(sync: pull)
+            let outcome = await BookPlacePull.run(sync: pull, isCurrent: {
+                !Task.isCancelled && model.music.stateGeneration == generation
+            })
+            guard pullingPlace == book.documentID else { return }
             pullingPlace = nil
             gettingPlace = nil
+            guard outcome != .superseded else { return }
             var fresh = book
             (fresh.position, fresh.finished) = BookPlacePull.place(of: book.documentID, in: store.ledger)
-            playFromPlace(fresh, fromChapter: index)
+            playFromPlace(fresh, fromChapter: index, resumingLoaded: resumingLoaded)
         }
     }
 
-    private func playFromPlace(_ book: BookShelf.Book, fromChapter index: Int? = nil) {
+    private func playFromPlace(_ book: BookShelf.Book, fromChapter index: Int? = nil,
+                               resumingLoaded: Bool = false) {
+        if resumingLoaded, model.music.collectionState(Self.source(book)) == .paused,
+           BookTransport.usesPlayhead(loadedChapter: book.loadedChapter(nowPlayingID: model.music.nowPlaying?.id),
+                                     isPlaying: false, playhead: model.music.currentTime, record: store.ledger.document(book.documentID),
+                                     lastChapter: book.chapters.last.flatMap { chapter in
+                                         chapter.item?.clipping.durationSeconds.map { (chapter.index, $0) }
+                                     }) {
+            model.music.resume()
+            return
+        }
         if index == nil, documentsOn, !book.finished, book.position != nil {
             let prepared = BookText.preparedBook(for: book, library: model.documents)
             if recap.consider(book, prepared: prepared, lastPlayed: store.ledger.document(book.documentID)?.positionAt) { return }
@@ -1001,12 +1027,9 @@ struct MusicBooksView: View {
 
 /// How far through a book the listener is: "12% heard" or "Finished", and the bar.
 ///
-/// From the live playhead while one of the book's chapters is in the player, else from the
-/// saved place. The saved place lives in the shared ledger, which `ClippingStore` keeps in
-/// UserDefaults behind a computed property that observation does not see, so a view reading it
-/// alone never redrew while the book played: the owner saw "0% heard" ten minutes in. A view of
-/// its own, so only this redraws with the playhead, four times a second, and only for the book
-/// in the player.
+/// Follows the live playhead while listening and the observed shared ledger after a
+/// cross-device handoff. A paused local queue only supplies progress while its place still
+/// agrees with the ledger. This small view isolates playhead redraws from the whole shelf.
 private struct BookHeard: View {
     enum Part { case words, bar(maxWidth: CGFloat, mini: Bool) }
 
@@ -1015,8 +1038,14 @@ private struct BookHeard: View {
     let part: Part
 
     var body: some View {
-        let loaded = model.music.collectionState(MusicBooksView.source(book)).isLoaded
+        let currentChapter = model.music.collectionState(MusicBooksView.source(book)).isLoaded
             ? book.loadedChapter(nowPlayingID: model.music.nowPlaying?.id) : nil
+        let loaded = BookTransport.usesPlayhead(loadedChapter: currentChapter, isPlaying: model.music.isPlaying,
+                                                playhead: model.music.currentTime, record: model.clippings.ledger.document(book.documentID),
+                                     lastChapter: book.chapters.last.flatMap { chapter in
+                                         chapter.item?.clipping.durationSeconds.map { (chapter.index, $0) }
+                                     })
+            ? currentChapter : nil
         let place = BookTransport.place(loadedChapter: loaded, playhead: loaded == nil ? 0 : model.music.currentTime,
                                         saved: book.position)
         let fraction = book.listenedFraction(at: place, live: loaded != nil)

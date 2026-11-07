@@ -93,7 +93,7 @@ final class ProbeStorageTests: XCTestCase {
     /// `UserDefaults` instances for identity would pass even if they were separate objects over
     /// separate suites.
     func testPreferenceSyncAndTheFriendStoresShareOneDomainUnderARedirect() throws {
-        let suite = ThrowawayDefaults.suite("probe").name
+        let suite = ThrowawayDefaults.name("probe")
         let redirect = BatonStorage.Redirect(suiteName: suite)
         defer { UserDefaults().removePersistentDomain(forName: suite) }
 
@@ -122,7 +122,7 @@ final class ProbeStorageTests: XCTestCase {
     /// restored the owner's real 44-track queue and its playhead, and `persistQueue()` — which
     /// fires from eighteen call sites — wrote the probe's queue back over it.
     @MainActor func testThePlaybackQueueStoreFollowsAProbeRedirect() {
-        let suite = ThrowawayDefaults.suite("probe").name
+        let suite = ThrowawayDefaults.name("probe")
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         let store = StreamingPlaybackController.defaultStore(
             environment: .production, redirect: .init(suiteName: suite))
@@ -135,7 +135,7 @@ final class ProbeStorageTests: XCTestCase {
 
     /// The EQ store, same shape: a probe used to read the owner's curve and overwrite it.
     @MainActor func testTheEqualizerStoreFollowsAProbeRedirect() {
-        let suite = ThrowawayDefaults.suite("probe").name
+        let suite = ThrowawayDefaults.name("probe")
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         let store = MusicEqualizer.defaultStore(environment: .production,
                                                 redirect: .init(suiteName: suite))

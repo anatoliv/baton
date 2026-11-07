@@ -161,22 +161,167 @@ final class ThrowawayDefaultsTests: XCTestCase {
         return found
     }
 
+    // MARK: - The pool
+
+    /// A name comes round again, and when it does the last test's keys are gone.
+    func testAHandedOutSuiteStartsEmpty() throws {
+        // The first test's defaults go away with it, which is what frees the name.
+        let firstName: String = autoreleasepool {
+            let first = ThrowawayDefaults.suite("empty")
+            first.defaults.set("left over", forKey: "k")
+            return first.name
+        }
+        var again: (name: String, defaults: UserDefaults)?
+        for _ in 0..<(ThrowawayDefaults.poolLimit + 1) {
+            let next: (name: String, defaults: UserDefaults) = autoreleasepool { ThrowawayDefaults.suite("empty") }
+            XCTAssertNil(next.defaults.object(forKey: "k"), "\(next.name) was handed out holding a key")
+            if next.name == firstName { again = next; break }
+        }
+        let reused = try XCTUnwrap(again, "\(firstName) never came round again: the pool is not reusing names")
+        XCTAssertNil(reused.defaults.object(forKey: "k"))
+        XCTAssertNil(UserDefaults(suiteName: firstName)?.object(forKey: "k"), "the wipe reaches every instance")
+    }
+
+    /// Suites alive at the same time are different suites, past the pool's base size, and a held
+    /// suite is never emptied by a later handout.
+    func testSuitesHeldAtTheSameTimeAreDistinct() {
+        let held = (0..<(ThrowawayDefaults.poolSize + 4)).map { ThrowawayDefaults.suite("held-\($0)") }
+        XCTAssertEqual(Set(held.map(\.name)).count, held.count, "two live handouts shared a suite")
+        for (index, suite) in held.enumerated() { suite.defaults.set(index, forKey: "k") }
+
+        for _ in 0..<(ThrowawayDefaults.poolLimit * 2) {
+            let other = ThrowawayDefaults.suite("churn")
+            XCTAssertFalse(held.contains { $0.name == other.name }, "a held suite was handed out again")
+        }
+        for (index, suite) in held.enumerated() {
+            XCTAssertEqual(suite.defaults.integer(forKey: "k"), index, "\(suite.name) lost its key")
+        }
+    }
+
+    /// `name(_:)` cannot be tracked, so a name is not handed out again for
+    /// ``ThrowawayDefaults/poolSize`` handouts, even while most of the pool is held (the
+    /// 2026-10-23 hosted run held all 64 names and emptied a running test's suite under it).
+    func testANameIsNotReusedForPoolSizeHandoutsEvenWhenThePoolIsHeld() {
+        let held = (0..<(ThrowawayDefaults.poolSize + 8)).map { ThrowawayDefaults.suite("held-\($0)") }
+        let names = (0..<ThrowawayDefaults.poolSize).map { _ in ThrowawayDefaults.name("n") }
+        XCTAssertEqual(Set(names).count, names.count, "a name came round within poolSize handouts")
+        XCTAssertTrue(Set(names).isDisjoint(with: held.map(\.name)), "a held suite was handed out as a name")
+    }
+
+    /// With the pool full of held suites, a suite whose holder has just gone is reused before
+    /// any held one, even though it was handed out moments ago (review of 1e407cef: the wait
+    /// meant for `name(_:)` used to skip it and hand out a live suite instead).
+    ///
+    /// A small pool of its own, so filling it leaves the process's pool alone.
+    func testAFullPoolReusesAReleasedSuiteBeforeAHeldOne() throws {
+        let pool = ThrowawayDefaults.Pool(size: 4, limit: 8)
+        var held: [(name: String, defaults: UserDefaults)?] = []
+        autoreleasepool {
+            held = (0..<8).map { _ in pool.checkOut("full", tracked: true) }
+        }
+        XCTAssertEqual(Set(held.compactMap { $0?.name }).count, 8)
+
+        // Release the three most recent: all inside the wait.
+        let releasedRange = 5..<8
+        let released = Set(releasedRange.compactMap { held[$0]?.name })
+        autoreleasepool { for index in releasedRange { held[index] = nil } }
+        let stillHeld = Set(held.compactMap { $0?.name })
+
+        var next: [(name: String, defaults: UserDefaults)] = []   // held, like the rest
+        for _ in 0..<released.count {
+            let suite = pool.checkOut("next", tracked: true)
+            next.append(suite)
+            XCTAssertTrue(released.contains(suite.name), "\(suite.name) is not one of the released suites")
+            XCTAssertFalse(stillHeld.contains(suite.name), "a held suite was handed out while a released one was free")
+        }
+        XCTAssertEqual(pool.heldReuses, 0, "no handout should have reused a held suite")
+
+        // Nothing free at all: the last resort reuses the oldest held suite, and counts it.
+        let lastResort = pool.checkOut("last", tracked: true)
+        XCTAssertEqual(lastResort.name, held[0]?.name, "the last resort should take the oldest held suite")
+        XCTAssertEqual(pool.heldReuses, 1)
+        withExtendedLifetime((held, next)) {}
+    }
+
+    /// Below the cap, too, a released `suite(_:)` name is reused rather than a new one made: the
+    /// wait is only for `name(_:)`.
+    func testBelowTheCapAReleasedSuiteIsReusedBeforeThePoolGrows() {
+        let pool = ThrowawayDefaults.Pool(size: 4, limit: 8)
+        var held: [(name: String, defaults: UserDefaults)?] = []
+        autoreleasepool {
+            held = (0..<4).map { _ in pool.checkOut("below", tracked: true) }
+        }
+        let releasedName = held[3]?.name
+        autoreleasepool { held[3] = nil }
+
+        let next = pool.checkOut("below", tracked: true)
+        XCTAssertEqual(next.name, releasedName, "the pool grew instead of reusing the released suite")
+
+        // A `name(_:)` handout still waits: the next handout grows the pool rather than take it.
+        let named = pool.checkOut("named", tracked: false).name
+        let after = pool.checkOut("after", tracked: true)
+        XCTAssertNotEqual(after.name, named, "a name(_:) name came round inside the wait")
+        withExtendedLifetime((held, next, after)) {}
+    }
+
+    /// A process makes a bounded number of suites however many it is asked for, which is the
+    /// whole fix: each distinct suite costs `cfprefsd` an open file until the process exits.
+    func testTheNumberOfDistinctSuitesIsBounded() {
+        var names = Set<String>()
+        for index in 0..<1_000 {
+            names.insert(index.isMultiple(of: 2) ? ThrowawayDefaults.suite("b").name : ThrowawayDefaults.name("b"))
+        }
+        XCTAssertLessThanOrEqual(names.count, ThrowawayDefaults.poolLimit)
+        XCTAssertTrue(names.allSatisfy { ThrowawayDefaults.isThrowawayPlist($0 + ".plist") }, "\(names)")
+    }
+
+    /// A throwaway suite is never the standard domain: under the test host that is a real one.
+    func testASuiteIsNeverTheStandardDomain() {
+        let key = "ThrowawayDefaultsTests.\(UUID().uuidString)"
+        let suite = ThrowawayDefaults.suite("not-standard")
+        XCTAssertFalse(suite.defaults === UserDefaults.standard)
+        suite.defaults.set("x", forKey: key)
+        XCTAssertNil(UserDefaults.standard.object(forKey: key), "a write to the suite reached .standard")
+        XCTAssertFalse(ThrowawayDefaults.make("not-standard") === UserDefaults.standard)
+    }
+
     /// The exit hook empties each suite this process made and deletes its file.
+    ///
+    /// The file is written by `cfprefsd`, not by this process, so its arrival is a
+    /// precondition outside the code under test. It normally lands in milliseconds. On
+    /// 2026-10-22 `cfprefsd` refused every write in the user domain for about eleven hours
+    /// ("Path not accessible", loginwindow and other apps included), and a gate failed here.
+    /// So the wait is long and ends on success, and if the file never comes the deletion is
+    /// still proven, on a file this test writes itself, before the test reports a skip.
     func testRemoveAllDeletesTheSuitesThisProcessMade() throws {
+        let fm = FileManager.default
         let (name, defaults) = ThrowawayDefaults.suite("guard")
-        XCTAssertTrue(name.hasPrefix(ThrowawayDefaults.namespace + "guard."))
+        XCTAssertTrue(ThrowawayDefaults.isThrowawayPlist(name + ".plist"), name)
         defaults.set("x", forKey: "k")
         defaults.synchronize()
         let url = ThrowawayDefaults.plistURL(name, in: ThrowawayDefaults.preferencesDirectory)
-        let deadline = Date().addingTimeInterval(5)
-        while !FileManager.default.fileExists(atPath: url.path), Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        let start = Date()
+        let deadline = start.addingTimeInterval(30)
+        while !fm.fileExists(atPath: url.path), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
-        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "the suite should reach disk")
+        let waited = String(format: "%.3f", Date().timeIntervalSince(start))
 
+        if fm.fileExists(atPath: url.path) {
+            print("ThrowawayDefaultsTests: cfprefsd wrote the suite in \(waited) s")
+            ThrowawayDefaults.removeAll()
+            XCTAssertFalse(fm.fileExists(atPath: url.path), "removeAll should delete the suite's file")
+            XCTAssertNil(UserDefaults(suiteName: name)?.object(forKey: "k"))
+            return
+        }
+
+        // cfprefsd never wrote it. Put the file there ourselves so the deletion is still tested.
+        XCTAssertTrue(fm.createFile(atPath: url.path, contents: Data("{}".utf8)),
+                      "could not stand in for cfprefsd at \(url.path)")
         ThrowawayDefaults.removeAll()
-
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
-        XCTAssertNil(UserDefaults(suiteName: name)?.object(forKey: "k"))
+        XCTAssertFalse(fm.fileExists(atPath: url.path), "removeAll should delete the suite's file")
+        throw XCTSkip("cfprefsd did not write the suite within \(waited) s; removeAll deleted a "
+            + "file this test wrote instead. Check `log show --predicate 'process == \"cfprefsd\"'` "
+            + "for \"rejecting write\".")
     }
 }

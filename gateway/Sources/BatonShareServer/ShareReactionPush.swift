@@ -1,10 +1,9 @@
+@_exported import BatonAPNs
 import BatonShareKit
 import Crypto
-import CoreFoundation
 import Foundation
 
 enum ReactionPushFailure: Error { case disabled, invalid, capacity, rateLimited, keyUnavailable }
-enum PushEnvironment: String, Sendable { case sandbox, production }
 
 /// No runtime key generation, credential reuse, token collection or provider activation.
 struct ReactionPushPolicy: Sendable {
@@ -64,38 +63,9 @@ struct ReactionPushLease: Sendable, CustomStringConvertible, CustomDebugStringCo
     var collapseID: String { "reaction-" + ShareHash.sha256Hex(Data((owner + shareID).utf8)).prefix(40) }
 }
 
-enum ReactionPushResult: Equatable, Sendable {
-    case accepted // APNs accepted; does not mean delivered/displayed/read.
-    case inactive(timestampMilliseconds: Int64)
-    case invalidToken
-    case retry(delayMilliseconds: Int64)
-    case providerPaused
-    case discarded
-
-    /// Response bytes never become logs/errors; unknown or oversized bodies fail conservatively.
-    static func classify(status: Int, body: Data) -> Self {
-        guard body.count <= 4096 else { return .providerPaused }
-        if status == 200 { return .accepted }
-        let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
-        let reason = json?["reason"] as? String
-        if status == 410 {
-            guard ["Unregistered", "ExpiredToken"].contains(reason ?? ""),
-                  let number = json?["timestamp"] as? NSNumber,
-                  CFGetTypeID(number) != CFBooleanGetTypeID(),
-                  number.doubleValue.isFinite, number.doubleValue >= 0,
-                  number.doubleValue < Double(Int64.max),
-                  number.doubleValue.rounded() == number.doubleValue
-            else { return .discarded }
-            return .inactive(timestampMilliseconds: number.int64Value)
-        }
-        if status == 400, reason == "BadDeviceToken" { return .invalidToken }
-        if status == 429, reason == "TooManyRequests" { return .retry(delayMilliseconds: 60_000) }
-        if (500 ... 599).contains(status) { return .retry(delayMilliseconds: 900_000) }
-        // Credential/topic/payload/provider-token-rate errors require an explicit fix/resume.
-        if [400, 403, 404, 405, 413, 429].contains(status) { return .providerPaused }
-        return .discarded
-    }
-}
+/// The share service's name for an APNs answer, kept for its callers and tests; the type and
+/// its classifier moved to `BatonAPNs` so the book push reads Apple the same way.
+typealias ReactionPushResult = APNsOutcome
 
 /// Synchronous and unlocked, like ShareStore. The caller serializes every operation with the
 /// SAME service lock/connection when integrated. No provider I/O or callback is made here.

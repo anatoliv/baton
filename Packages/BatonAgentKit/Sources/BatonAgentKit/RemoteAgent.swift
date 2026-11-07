@@ -101,10 +101,13 @@ public enum RemoteAgent {
     opinion when one is wanted, and only reach for the player when the person \
     actually wants to hear something.
 
-    FIRST, decide which of these it is:
+    FIRST, decide which of these it is. An explicit action anywhere in the \
+    request takes precedence over a search verb: "find lazy music and play" \
+    asks for playback, while "find lazy music" only asks for results.
     - A QUESTION about the player or the library: "what's playing", "who sings \
     this", "how long is this", "what's in the queue", "do I have any Coltrane", \
-    "what genres do I have", "show me my liked songs", "find/search …". Look it \
+    "what genres do I have", "show me my liked songs", "find/search …" without \
+    an action request. Look it \
     up, then ANSWER IT. Do not play, queue, skip, or stop anything. Starting \
     music because someone asked a question is the single worst thing you can do \
     here: they were listening to something, or to nothing, on purpose.
@@ -137,8 +140,9 @@ public enum RemoteAgent {
 
     Playing, and the words that matter:
     - music_play starts now and REPLACES the queue: only for "play", "put on".
-    - "find X", "search X", "show me X", "do I have X" are QUESTIONS even when X \
-    is an artist or a genre. List what you found. Do not play it.
+    - "find X", "search X", "show me X", "do I have X" without "and play" or \
+    another explicit action are QUESTIONS even when X is an artist or a genre. \
+    List what you found. Do not play it.
     - music_queue_add appends and disturbs nothing: for "add", "queue", "stick \
     on the end", "queue up more like this". If they said queue, never replace.
     - music_play_next inserts after the current track: "play X next".
@@ -240,6 +244,23 @@ public enum RemoteAgent {
         /// Spent once per exchange — see the `step.calls.isEmpty` branch.
         var nudgedToAct = false
         var actionOnlyNextTurn = false
+        let playbackQuery = Self.explicitPlaybackQuery(message)
+        var playbackOptions: [RemoteChoice] = []
+
+        func finish(_ text: String) -> Outcome {
+            if let query = playbackQuery, !playbackOptions.isEmpty,
+               !toolsRun.contains(where: { Self.startsPlayback.contains($0) || $0 == "music_resume" || $0 == "music_queue_add" || $0 == "music_play_next" }),
+               tools.json.contains(where: { $0["name"] as? String == "music_play" }) {
+                var options = playbackOptions
+                if options.count == 1 {
+                    options.append(RemoteChoice(label: "Search again", command: "search \(query)"))
+                }
+                let choice = RemoteChoicePrompt(question: "Playback hasn't started. Which should I play?",
+                                                options: options, requiresExplicitSelection: true)
+                return Outcome(text: choice.question, toolsRun: toolsRun, toolCalls: toolCalls, choice: choice)
+            }
+            return Outcome(text: Self.finishedText(text, actions: toolCalls), toolsRun: toolsRun, toolCalls: toolCalls)
+        }
 
         for turnIndex in 0 ..< maxTurns {
             let outOfTime = now().timeIntervalSince(started) > deadline
@@ -289,15 +310,15 @@ public enum RemoteAgent {
                     //     sentence "Playing DIDO — Absolutely". The keyword is
                     //     in the right answer as often as the wrong one.
                     //
-                    // So the notice below carries the judgement, and the model
-                    // keeps the freedom to answer. The residual cost is a rare
-                    // "I'll play X" with nothing played; the alternative was
-                    // starting music at people who asked a question.
+                    // The notice carries the judgement, and the model keeps
+                    // the freedom to answer. finishedText checks a repeated
+                    // playback promise against successful action receipts;
+                    // it reports the failure without starting music itself.
                     messages.append(step.assistantMessage)
                     messages.append(RemoteAgentMessage(role: "user", text: Self.followThroughNotice))
                     continue
                 }
-                return Outcome(text: Self.sanitize(lastText), toolsRun: toolsRun, toolCalls: toolCalls)
+                return finish(lastText)
             }
 
             // A choice ends the exchange — the next thing that happens is up to
@@ -341,6 +362,10 @@ public enum RemoteAgent {
                     continue
                 }
                 let (text, isError) = await runTool(pending.call)
+                if !isError, playbackQuery != nil, pending.call.name == "music_search" {
+                    let found = Self.playbackOptions(in: text)
+                    if !found.isEmpty { playbackOptions = found }
+                }
                 toolsRun.append(pending.call.name)
                 toolCalls.append(.init(tool: pending.call.name,
                                        arguments: Self.describe(pending.call.arguments),
@@ -361,14 +386,36 @@ public enum RemoteAgent {
             }
         }
 
-        return Outcome(
-            text: lastText.isEmpty ? "I looked, but couldn't finish that one." : Self.sanitize(lastText),
-            toolsRun: toolsRun,
-            // Was dropped here, which lost the arguments for precisely the longest,
-            // most tool-heavy exchanges — the ones a wrong track is most likely to
-            // come from.
-            toolCalls: toolCalls
-        )
+        return finish(lastText.isEmpty ? "I looked, but couldn't finish that one." : lastText)
+    }
+
+    /// Use the existing command grammar, plus the observed compound request.
+    /// This is deliberately narrow: questions, negated playback and quoted
+    /// "and play" text do not acquire playback permission from a keyword.
+    static func explicitPlaybackQuery(_ message: String) -> String? {
+        guard case let .tool(call) = RemoteCommandParser.parse(message),
+              case let .string(query)? = call.arguments["query"] else { return nil }
+        if call.name == "music_play" { return query }
+        guard call.name == "music_search",
+              let suffix = query.range(of: #"\s+(?:and|then)\s+play(?:\s+(?:it|them))?[.!?]*$"#,
+                                       options: [.regularExpression, .caseInsensitive]) else { return nil }
+        let subject = String(query[..<suffix.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return subject.isEmpty ? nil : subject
+    }
+
+    static func playbackOptions(in text: String) -> [RemoteChoice] {
+        guard let data = text.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let songs = json["songs"] as? [[String: Any]] else { return [] }
+        var seen: Set<String> = []
+        return songs.compactMap { song -> RemoteChoice? in
+            guard let id = song["id"] as? String, !id.isEmpty, seen.insert(id).inserted,
+                  let title = song["title"] as? String, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            let artist = (song["artist"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let knownArtist = !artist.isEmpty && artist.lowercased() != "unknown"
+            return RemoteChoice(label: title, command: "play \(title)\(knownArtist ? " " + artist : "")",
+                                detail: knownArtist ? artist : "")
+        }.prefix(4).map { $0 }
     }
 
     /// The tools that only read. On the final turn these come off the table, so
@@ -388,6 +435,25 @@ public enum RemoteAgent {
         })
     }
 
+    /// A model can ignore the follow-through notice. Do not present its repeated
+    /// future-tense playback promise as a completed exchange. This guard only
+    /// changes the reply; it never infers permission to run a playback tool.
+    static func finishedText(_ text: String, actions: [FriendExchange.Action]) -> String {
+        let cleaned = sanitize(text)
+        let playbackPromise = #"(?im)(?:^|[.!?]\s+)I(?:['’]ll| will| am going to|['’]m going to)\s+play\b"#
+        let playbackActions = startsPlayback.union(["music_resume", "music_queue_add", "music_play_next"])
+        if cleaned.range(of: playbackPromise, options: .regularExpression) != nil,
+           !actions.contains(where: { $0.succeeded && playbackActions.contains($0.tool) }) {
+            return "I haven't started playback. Please try again."
+        }
+        let emptyPromise = #"(?im)(?:^|[.!?]\s+)I(?:['’]ll| will)\s+get right on that\b"#
+        if cleaned.range(of: emptyPromise, options: .regularExpression) != nil,
+           !actions.contains(where: { $0.succeeded && !discoveryTools.contains($0.tool) }) {
+            return "I couldn't finish that request. Please try again."
+        }
+        return cleaned
+    }
+
     /// Sent when the model talked without doing anything. Measured: an earlier
     /// version said "act now" and offered only acting tools, and the model
     /// dutifully started music in reply to "what's playing?", "how long is this
@@ -399,15 +465,18 @@ public enum RemoteAgent {
     last reply said you would play, queue, or build something, call that tool \
     NOW. Otherwise you promised something that will not happen. If your reply \
     answered a question, that is finished: say it again, unchanged, with no tool \
-    call. Do not start music to answer a question.)
+    call. If the original request said "find ... and play", finding alone is \
+    unfinished: play or use ask_choice for a real choice. Ask through ask_choice, \
+    not a plain question in your text. Do not start music to answer a question.)
     """
 
     /// Sent when the turn budget is gone. Here the tools really are taken away,
     /// because "stop looking" was ignored when it was merely asked for.
     static let lastTurnNotice = """
     (Baton: this is your last turn: no more looking. If what was asked needs an \
-    action, call the tool that does it now, in this reply, and say one short line \
-    about it. If it only needs an answer, just answer.)
+    action, call the tool that does it now, or ask_choice if a choice is needed, \
+    and say one short line about it. Do not finish with a future playback promise. \
+    If it only needs an answer, just answer.)
     """
 
     /// Strip machinery the model leaked into what it said.

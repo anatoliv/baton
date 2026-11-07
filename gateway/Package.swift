@@ -27,21 +27,40 @@ let package = Package(
         // merely untested but uncompiled — which is how it came to kill the process on any client
         // that closed early, and to let a silent connection hold a thread indefinitely.
         // `BatonMCPProtocol` comes with them: it owns the HTTP request parsing they use.
-        .target(name: "BatonGatewayCore", dependencies: ["BatonMCPProtocol", "BatonDocuments"]),
+        // APNs, shared by the book-ready push here and the share service's reaction push: the
+        // transport, the provider token and the reading of Apple's answers.
+        .target(name: "BatonAPNs", dependencies: [
+            "BatonShareKit", .product(name: "Crypto", package: "swift-crypto"),
+        ]),
+        // `BatonSubsonicModels` for `LibraryImportContract`, the add-music rules the apps share
+        // (specs/add-music.md).
+        .target(name: "BatonGatewayCore", dependencies: [
+            "BatonMCPProtocol", "BatonDocuments", "BatonAPNs", "BatonSubsonicModels",
+            .product(name: "Crypto", package: "swift-crypto"),
+        ]),
         .executableTarget(
             name: "baton-gateway",
             dependencies: [
                 "BatonGatewayCore",
                 "BatonAgentKit", "BatonSubsonicKit", "BatonSubsonicModels", "BatonMCPProtocol",
                 "BatonDocuments",
-            ]
+            ],
+            // Swift 6.0.3 on Linux: libswiftObservation.so (reached through BatonAgentKit) leaves
+            // `swift::threading::fatal` undefined, and no runtime library defines it. The linker
+            // only checks a shared library's undefined symbols when it can see all of that
+            // library's own dependencies, and libstdc++, which swift-crypto's C++ BoringSSL brings
+            // into this link through the book push, completes the set: the link
+            // failed. This links as it did before that dependency; the symbol is
+            // only ever called on a fatal threading error. Linux only.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "--allow-shlib-undefined"], .when(platforms: [.linux]))]
         ),
         // `BatonSubsonicKit` is a *test-only* dependency of the core target's suite: the health
         // probe is generic over "some async call", but the call it is actually in front of is
         // `NavidromeClient.ping()`, retry and all. Asserting on a stand-in would have
         // missed the retry doubling that turned a 60s timeout into a 120s wait.
         .testTarget(name: "BatonGatewayCoreTests",
-                    dependencies: ["BatonGatewayCore", "BatonSubsonicKit", "BatonDocuments"]),
+                    dependencies: ["BatonGatewayCore", "BatonSubsonicKit", "BatonDocuments", "BatonAPNs",
+                                   .product(name: "Crypto", package: "swift-crypto")]),
 
         // `baton-share`: song links for friends outside the LAN (specs/song-sharing.md).
         //
@@ -55,7 +74,7 @@ let package = Package(
         .target(
             name: "BatonShareServer",
             dependencies: [
-                "BatonGatewayCore", "BatonMCPProtocol", "BatonShareKit", "CSQLite",
+                "BatonGatewayCore", "BatonMCPProtocol", "BatonShareKit", "BatonAPNs", "CSQLite",
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "SwiftASN1", package: "swift-asn1"),
                 .product(name: "Crypto", package: "swift-crypto"),

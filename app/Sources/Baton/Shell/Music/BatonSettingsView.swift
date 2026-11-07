@@ -635,8 +635,19 @@ private struct BatonAboutPane: View {
                 }
             }
 
-            Section("Shared Links") {
+            // Sharing goes through a share server the owner runs; none until one is entered
+            // (specs/self-hosted-services-gating.md, section 4). Shared Links still manages links
+            // made earlier, each on the server that made it.
+            Section {
+                ShareServerFields()
                 BatonSharedLinksControls()
+            } header: {
+                Text("Sharing")
+            } footer: {
+                VStack(alignment: .leading) {
+                    Text(ShareServerCopy.footer).font(.callout).foregroundStyle(.secondary)
+                    HelpTopicButton(topicSlug: ShareServerCopy.helpTopic, label: "Set up a share server")
+                }
             }
 
             Section("Back up & restore") {
@@ -861,7 +872,7 @@ struct BatonSharedLinksControls: View {
                     .accessibilityIdentifier("shared-links-show")
             }
             Text(records.isEmpty
-                ? "None yet. Choose Share… on any song to send a link a friend can play in a browser, with no app and no account."
+                ? "None yet. Once a share server is set up above, choose Share… on any song to send a link a friend can play in a browser, with no app and no account."
                 : "\(live) live, \(records.count) in all. Each one is encrypted, ends on its own, and can be revoked from the list.")
                 .font(.callout).foregroundStyle(.secondary)
         }
@@ -1485,6 +1496,11 @@ private struct BatonPlaybackPane: View {
                     Button("I've authorized, finish") { Task { await lastfm.completeAuth() } }
                         .buttonStyle(.borderedProminent)
                 }
+            }
+            if let problem = lastfm.authProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text("Last.fm needs your own free API account ([create one](https://www.last.fm/api/account/create)): paste the key + secret, click Authorize (a browser tab opens), approve it, then click Finish.")
                 .font(.callout).foregroundStyle(.secondary)

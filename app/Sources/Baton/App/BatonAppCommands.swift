@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Baton's app-menu customizations: a custom About panel, the Settings item, an enriched
 /// **Audio** menu (equalizer + quick playback toggles), and suppression of the default
 /// File → New Window (a music player wants one library window, not a duplicate sharing one
-/// transport).
+/// transport), whose place File → Add Music… takes.
 ///
 /// The Help menu is wired by `HelpMenuCommands` (⌘?), transport by `PlaybackMenuCommands`,
 /// and navigation by `GoMenuCommands`.
@@ -27,7 +27,12 @@ struct BatonAppCommands: Commands {
 
         // A music player wants a single library window; the default File → New Window (⌘N) opens
         // a second one that shares one transport — confusing. Suppress it. (menu review #1)
-        CommandGroup(replacing: .newItem) {}
+        CommandGroup(replacing: .newItem) {
+            // Add a track from a file or a link, to the library through the Baton server or kept
+            // on this Mac (specs/add-music.md). Works with no music server too.
+            Button("Add Music…") { router.pendingAddMusic = AddMusicRequest() }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+        }
 
         // File → Save Reading as Audio…, the export for read aloud. The File menu
         // rather than the speaking HUD, because the HUD is dismissed the moment a reading ends

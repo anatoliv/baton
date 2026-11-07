@@ -265,6 +265,32 @@ final class QueueHandoffTests: XCTestCase {
         XCTAssertEqual(spy.saved?.songs.map(\.id), ["a", "c", "b"])
     }
 
+    /// A track kept on this device only (Add Music) is a `file://` id carrying a
+    /// local path; the music server's play queue must never see one.
+    func testDeviceOnlyTracksAreLeftOutOfTheSavedQueue() async {
+        let spy = ServerSpy()
+        let controller = makeController()
+        let handoff = QueueHandoff(controller: controller, server: spy.server(), defaults: makeDefaults())
+        let local = song("file:///var/mobile/Containers/Data/Application/X/AddedMusic/t.mp3")
+        controller.play([song("a"), local, song("b")], startAt: 2)
+
+        XCTAssertEqual(handoff.saveNow(), .sent)
+        await settle()
+        XCTAssertEqual(spy.saved?.songs.map(\.id), ["a", "b"])
+        XCTAssertEqual(spy.saved?.currentID, "b")
+        XCTAssertEqual(spy.savedIndex, 1, "the index is the current song's place in what was saved")
+    }
+
+    func testAQueueOfOnlyDeviceOnlyTracksIsNotSaved() async {
+        let spy = ServerSpy()
+        let controller = makeController()
+        let handoff = QueueHandoff(controller: controller, server: spy.server(), defaults: makeDefaults())
+        controller.play([song("file:///tmp/AddedMusic/a.mp3")])
+        XCTAssertEqual(handoff.saveNow(), .emptyQueue)
+        await settle()
+        XCTAssertEqual(spy.saves, 0)
+    }
+
     /// A save that failed left its signature behind, so the same queue was "unchanged" from
     /// then on and never reached the server.
     func testAFailedSaveIsTriedAgain() async {

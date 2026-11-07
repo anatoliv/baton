@@ -27,6 +27,8 @@ struct GatewayRoutes {
     let surface: GatewayToolSurface
     let llmConfig: RemoteControlSettings.NaturalLanguageConfig
     let books: BookRoutes
+    /// Add music (specs/add-music.md): off unless BATON_IMPORT_DIRECTORY is set.
+    let imports: LibraryImportService
 
     /// The table, in priority order. `/v1/files` is listed before the `/v1/files/` prefix so
     /// the exact row wins; every other row is an exact path and order does not matter.
@@ -53,7 +55,7 @@ struct GatewayRoutes {
                          handler: { request, _ in await self.deviceResult(request) }),
             Router.Route(methods: ["POST"], pattern: .exact("/v1/agent"),
                          handler: { request, _ in await self.agent(request) }),
-        ] + books.routes())
+        ] + books.routes() + imports.routes())
     }
 
     // MARK: - Health
@@ -187,6 +189,9 @@ struct GatewayRoutes {
         if BookRoutes.isBookUpload(request) {
             return await books.handleUpload(request, staged, token: token)
         }
+        if LibraryImportService.isUpload(request) {
+            return await imports.handleUpload(request, staged)
+        }
         func fail(_ status: String, _ message: String) -> Data {
             try? FileManager.default.removeItem(at: staged)
             return httpErrorResponse(status: status, message: message)
@@ -266,7 +271,7 @@ struct GatewayRoutes {
                                            sessionID: sessionID)
                 }
             )
-            let reply: [String: Any] = ["text": outcome.text, "tools_run": outcome.toolsRun]
+            let reply: [String: Any] = ["text": outcome.choice?.rendered(includeCommands: true) ?? outcome.text, "tools_run": outcome.toolsRun]
             return httpResponse(status: "200 OK", body: jsonObject(reply))
         } catch {
             // Serialised, not interpolated into a JSON literal. `RemoteNaturalLanguage.Failure`

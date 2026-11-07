@@ -1,4 +1,5 @@
 import XCTest
+import BatonSubsonicKit
 @testable import BatonPlaybackKit
 
 /// Play on a book fetches the other device's place first, and never waits long for it
@@ -50,6 +51,29 @@ final class BookPlacePullTests: XCTestCase {
         XCTAssertEqual(outcome, .timedOut)
         XCTAssertLessThan(waited, 1.0, "Play waited \(waited) s for a gateway that did not answer")
         XCTAssertEqual(BookPlacePull.place(of: book, in: local).position?.chapterIndex, 1)
+    }
+
+    func testAnInterveningTransportActionCancelsTheDeferredPlay() async {
+        let player = StreamingPlaybackController(
+            defaults: UserDefaults(suiteName: ThrowawayDefaults.name("book-pull-intervention"))!)
+        let generation = player.stateGeneration
+        let outcome = await BookPlacePull.run(sync: {
+            player.pause() // represents a later transport intent during the request
+            return true
+        }, isCurrent: { player.stateGeneration == generation })
+        XCTAssertEqual(outcome, .superseded)
+    }
+
+    func testAnIntentReplacedBeforeThePullDoesNotAskTheGateway() async {
+        var asked = false
+        let outcome = await BookPlacePull.run(sync: { asked = true; return true }, isCurrent: { false })
+        XCTAssertEqual(outcome, .superseded)
+        XCTAssertFalse(asked)
+    }
+
+    func testAnUnchangedIntentRetainsTheSuccessfulPull() async {
+        let outcome = await BookPlacePull.run(sync: { true }, isCurrent: { true })
+        XCTAssertEqual(outcome, .pulled)
     }
 
     /// The default bound is about two seconds.

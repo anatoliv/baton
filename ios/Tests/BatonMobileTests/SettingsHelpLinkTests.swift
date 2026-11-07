@@ -27,6 +27,9 @@ final class SettingsHelpLinkTests: XCTestCase {
             XCTAssertTrue(slugs.contains(topic),
                           "Settings links to '\(topic)', which is not a heading in HELP.md or FAQ.md")
         }
+        XCTAssertTrue(slugs.contains("what-works-without-any-server-of-your-own"))
+        XCTAssertTrue(SettingsHelpTopic.all.contains(SettingsHelpTopic.shareServer))
+        XCTAssertTrue(SettingsHelpTopic.all.contains(SettingsHelpTopic.twoServers))
     }
 
     /// A topic that resolves but has nothing under it is a link to a blank screen.

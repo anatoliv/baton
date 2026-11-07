@@ -32,10 +32,7 @@ final class UpdateChannelTests: XCTestCase {
     /// An internal task. Everything above uses a literal, so none of it would have noticed the
     /// shipped feed moving. This reads the value that is actually compiled into the app.
     ///
-    /// The host is load-bearing in a way no other string here is: it is the only route to
-    /// an installed copy. Builds up to 0.18.1 carry baton.tonebox.io and poll it forever,
-    /// which is why that hostname keeps serving the appcast even though new builds have
-    /// moved. scripts/check-release.sh asserts the two hosts agree byte for byte.
+    /// The compiled feed must use the current canonical host over TLS.
     func testShippedFeedIsTheCurrentHostOverTLS() throws {
         let shipped = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
                                     "SUFeedURL is missing from the built app's Info.plist")

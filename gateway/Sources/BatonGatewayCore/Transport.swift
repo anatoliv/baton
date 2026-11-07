@@ -51,6 +51,9 @@ public func isStreamingUpload(_ request: StreamingUpload.Request) -> Bool {
 /// share service (`baton-share`) passes its own, for the one route where it takes a song.
 public typealias StreamingPredicate = @Sendable (StreamingUpload.Request) -> Bool
 
+/// The body cap for one streamed request, by its head. See `NetworkTransport.bodyLimit`.
+public typealias BodyLimit = @Sendable (StreamingUpload.Request) -> Int
+
 // MARK: - Responses
 
 /// Renders a response the way both transports send it.
@@ -121,15 +124,21 @@ public struct NetworkTransport: ServerTransport {
     let stagingDirectory: URL
     let maximumBodyBytes: Int
     let streamsBody: StreamingPredicate
+    /// A route's own body cap, when it differs from `maximumBodyBytes` (an
+    /// imported track may be larger than a parked file). Checked against the declared length
+    /// before a byte of body is read, like the default.
+    let bodyLimit: BodyLimit?
     let log: @Sendable (String) -> Void
 
     public init(stagingDirectory: URL,
                 maximumBodyBytes: Int = FileStore.defaultMaximumFileBytes,
                 streamsBody: @escaping StreamingPredicate = isStreamingUpload,
+                bodyLimit: BodyLimit? = nil,
                 log: @escaping @Sendable (String) -> Void = RequestLog.standardOutput) {
         self.stagingDirectory = stagingDirectory
         self.maximumBodyBytes = maximumBodyBytes
         self.streamsBody = streamsBody
+        self.bodyLimit = bodyLimit
         self.log = log
     }
 
@@ -187,7 +196,7 @@ public struct NetworkTransport: ServerTransport {
             // Decide, once the head has arrived, whether this belongs on the streaming path.
             if let head = StreamingUpload.peekHead(buffer), streamsBody(head) {
                 let sink = StreamingUpload(stagingDirectory: stagingDirectory,
-                                           maximumBodyBytes: maximumBodyBytes)
+                                           maximumBodyBytes: bodyLimit?(head) ?? maximumBodyBytes)
                 switch sink.consume(buffer) {
                 case .needMore:
                     receive(connection, buffer: Data(), sink: sink, started: started, handle: handle, upload: upload)
@@ -307,6 +316,8 @@ public struct POSIXTransport: ServerTransport {
     /// timeout is per read, so a peer sending a byte now and then otherwise holds its reservation
     /// for as long as it likes. Checked after each read, so it can overrun by one read timeout.
     let uploadDeadline: TimeInterval?
+    /// A route's own body cap; see `NetworkTransport.bodyLimit`.
+    let bodyLimit: BodyLimit?
     let log: @Sendable (String) -> Void
 
     public enum UploadAdmission: Sendable {
@@ -326,10 +337,12 @@ public struct POSIXTransport: ServerTransport {
                 streamsBody: @escaping StreamingPredicate = isStreamingUpload,
                 admitsUpload: @escaping UploadAdmitter = { _ in .admitted },
                 uploadDeadline: TimeInterval? = nil,
+                bodyLimit: BodyLimit? = nil,
                 log: @escaping @Sendable (String) -> Void = RequestLog.standardOutput) {
         self.stagingDirectory = stagingDirectory
         self.maximumBodyBytes = maximumBodyBytes
         self.streamsBody = streamsBody
+        self.bodyLimit = bodyLimit
         self.admitsUpload = admitsUpload
         self.uploadDeadline = uploadDeadline
         self.readTimeout = readTimeout
@@ -482,6 +495,7 @@ public struct POSIXTransport: ServerTransport {
         let streams = streamsBody
         let admits = admitsUpload
         let uploadLimit = uploadDeadline
+        let routeLimit = bodyLimit
         let responseLimit = responseCapacity
         let reservation = reserveResponseBytes
         let thread = Thread {
@@ -524,7 +538,7 @@ public struct POSIXTransport: ServerTransport {
                     Self.handleConnection(
                         clientFD, stagingDirectory: staging, maximumBodyBytes: bodyCap,
                         readTimeout: deadline, streamsBody: streams,
-                        admitsUpload: admits, uploadDeadline: uploadLimit, log: sink,
+                        admitsUpload: admits, uploadDeadline: uploadLimit, bodyLimit: routeLimit, log: sink,
                         responseCapacity: responseLimit, reserveResponseBytes: reservation,
                         handle: handle, upload: upload, peerHandle: peerHandle
                     )
@@ -551,6 +565,7 @@ public struct POSIXTransport: ServerTransport {
         streamsBody: StreamingPredicate = isStreamingUpload,
         admitsUpload: UploadAdmitter = { _ in .admitted },
         uploadDeadline: TimeInterval? = nil,
+        bodyLimit: BodyLimit? = nil,
         log: @escaping @Sendable (String) -> Void,
         responseCapacity: ResponseCapacity? = nil,
         reserveResponseBytes: @escaping @Sendable (HTTPRequestMessage) -> Int = { _ in 0 },
@@ -624,7 +639,7 @@ public struct POSIXTransport: ServerTransport {
                     releaseAdmission = release
                 }
                 let started = StreamingUpload(stagingDirectory: stagingDirectory,
-                                              maximumBodyBytes: maximumBodyBytes)
+                                              maximumBodyBytes: bodyLimit?(head) ?? maximumBodyBytes)
                 sink = started
                 uploadEnds = uploadDeadline.map { Date().addingTimeInterval($0) }
                 switch started.consume(buffer) {

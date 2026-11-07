@@ -71,7 +71,9 @@ final class ImportOverSheetUITests: XCTestCase {
         XCTAssertTrue(gear.waitForExistence(timeout: 30), "Home's Settings button")
         gear.tap()
         // "Music server", not "Settings": the gear's own label is "Settings" (see FullWalkUITests).
-        let settings = app.staticTexts["Music server"].firstMatch
+        // iOS 18 exposes section headers in uppercase; still require the exact heading.
+        let settings = app.staticTexts.matching(
+            NSPredicate(format: "label ==[c] %@", "Music server")).firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 20), "Settings did not open")
 
         awayAndBack()
@@ -98,7 +100,9 @@ final class ImportOverSheetUITests: XCTestCase {
         let gear = app.buttons["Settings"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 30), "Home's Settings button")
         gear.tap()
-        let settings = app.staticTexts["Music server"].firstMatch
+        // iOS 18 exposes section headers in uppercase; still require the exact heading.
+        let settings = app.staticTexts.matching(
+            NSPredicate(format: "label ==[c] %@", "Music server")).firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 20), "Settings did not open")
 
         let heading = try openFromFiles()

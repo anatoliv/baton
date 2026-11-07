@@ -13,6 +13,8 @@ import SwiftUI
 struct DocumentImportScreen: View {
     let url: URL
     let model: MobileModel
+    /// Which offer of a document this screen shows (`MobileModel.importGeneration`).
+    let generation: Int
     let onDone: () -> Void
 
     private enum Phase {
@@ -74,7 +76,12 @@ struct DocumentImportScreen: View {
             .navigationTitle("Import")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone) }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        ImportLifecycleTrace.record(.cancelTapped, generation: generation)
+                        onDone()
+                    }
+                }
             }
         }
         .castEditor(cast, document: readyDocument, narrator: chosen ?? readyDocument.map { DocumentVoices.languageDefault(for: $0) } ?? "",
@@ -96,7 +103,11 @@ struct DocumentImportScreen: View {
             chosen = rememberedVoice(document) ?? found?.primary ?? voice
             voicesLoading = false
         }
-        .onDisappear { preview?.stop() }
+        .onAppear { ImportLifecycleTrace.record(.screenAppeared, generation: generation) }
+        .onDisappear {
+            ImportLifecycleTrace.record(.screenDisappeared, generation: generation)
+            preview?.stop()
+        }
         .interactiveDismissDisabled(submitting)
     }
 
@@ -184,13 +195,17 @@ struct DocumentImportScreen: View {
                 }
             } footer: {
                 if homeServer == true {
-                    Text("Your Baton server makes it, so this phone can be put away. Chapter 1 is ready in a minute or two, and arrives in Books.")
+                    // A Baton server with the push key tells the phone at once; one without
+                    // it is heard when iOS next lets Baton check or Baton opens. Promise no timing on the
+                    // phone, only that the notice comes.
+                    Text("Your Baton server makes it, so you can leave this screen. Chapter 1 takes a minute or two on the server, then shows up in Books, and Baton tells you when it's ready.")
                 }
             }
         }
     }
 
     private func read() async {
+        ImportLifecycleTrace.record(.readStarted, generation: generation)
         do {
             let document = MobileDocuments.isWebLink(url)
                 ? try await MobileDocuments.importDocument(fromWeb: url)
@@ -200,9 +215,12 @@ struct DocumentImportScreen: View {
                 bookCover = await Task.detached(priority: .utility) { BookCovers.bookCover(ofFileAt: file) }.value
             }
             phase = .ready(document, voice: DocumentVoices.languageDefault(for: document))
+            ImportLifecycleTrace.record(Task.isCancelled ? .readCancelled : .readReady, generation: generation)
         } catch let failure as DocumentImporter.Failure {
+            ImportLifecycleTrace.record(Task.isCancelled ? .readCancelled : .readFailed, generation: generation)
             phase = .failed(failure.description)
         } catch {
+            ImportLifecycleTrace.record(Task.isCancelled ? .readCancelled : .readFailed, generation: generation)
             let what = MobileDocuments.isWebLink(url) ? "link" : "file"
             phase = .failed("The \(what) could not be read: \(error.localizedDescription)")
         }
@@ -218,17 +236,26 @@ struct DocumentImportScreen: View {
         // A checked cast travels in the book: each line's speaker and the plan's characters,
         // which the Baton server reads each line by.
         let book = DialogueCastFlow.book(document, plan: .forBook(narrator: voice, suggestion: narrators), choice: cast.choice)
+        // Before the upload: a tapped "Chapter 1 is ready" for this book closes the screen even
+        // if the server's answer never reaches the phone.
+        model.importSending(generation: generation, jobID: BookJob.id(for: book))
         Task {
             do {
                 try await model.books.submit(book)
+                model.importSent(generation: generation)
                 model.covers.adoptBookCover(bookCover, documentID: book.documentID)
                 MobileDocuments.scheduleRefresh()
-                // Asked after the book is on its way: a permission prompt must never stand
-                // between Make Audiobook and the home server.
-                await MobileDocuments.requestNotificationPermission()
+                // After the book is on its way: a permission prompt must never stand between
+                // Make Audiobook and the home server. Asked only once the Baton server has
+                // accepted this phone's token, so only when it can push "Chapter 1 is ready"
+                // (O2, specs/self-hosted-services-gating.md); otherwise the book arrives with
+                // the next refresh, and nothing is asked.
+                await BookPushRegistration.shared.bookSent()
+                await BookPushRegistration.shared.activate()
                 // Keep asking while the home server makes chapter 1, whether or not Clippings is
                 // on screen: the row should move from "Waiting" to "Making" to ready by itself.
                 model.books.watchIfNeeded { }
+                ImportLifecycleTrace.record(.submissionCompleted, generation: generation)
                 onDone()
             } catch {
                 phase = .failed("The book could not be started: \(error.localizedDescription)")

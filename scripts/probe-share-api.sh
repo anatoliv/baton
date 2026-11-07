@@ -12,7 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-read -r -a HOSTS <<<"${SHARE_PROBE_HOSTS:-batonmusic.app baton.tonebox.io}"
+read -r -a HOSTS <<<"${SHARE_PROBE_HOSTS:-batonmusic.app}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/baton-share-probe.XXXXXX")"
 trap 'rm -r "$WORK"' EXIT
 failed=0

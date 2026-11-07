@@ -77,6 +77,13 @@ Everything is an environment variable.
 | `BATON_BOOKS_MAX_BYTES` | 4 GiB | Space for rendered books, separate from parked files. |
 | `BATON_BOOKS_KEEP_FINISHED_DAYS` | `30` | How long a finished book's audio stays. |
 | `BATON_FFMPEG` | `ffmpeg` on `PATH` | The encoder for chapters. Without it, books are off and say so. |
+| `BATON_IMPORT_DIRECTORY` | unset (off) | The folder added tracks are written to, inside Navidrome's music folder, for example `/music/Baton Uploads`. Absolute path. Unset or empty turns adding music off. See [Adding music](#adding-music). |
+| `BATON_IMPORT_MAX_BYTES` | 100 MB | The largest track accepted, in bytes. At most 200 MB. |
+| `BATON_APNS_KEY_FILE` | unset | The APNs auth key (`.p8`) for the book-ready push, in a file only its owner can read (`chmod 600`); a file others can read is refused. With the next two, turns the push on. |
+| `BATON_APNS_KEY_ID` | unset | That key's ten-character ID. |
+| `BATON_APNS_TEAM_ID` | unset | The developer team's ten-character ID. |
+| `BATON_APNS_TOPIC` | `io.tonebox.baton` | The app the push is for. |
+| `BATON_APNS_ENVIRONMENT` | `production` | `production` (TestFlight, App Store) or `sandbox` (development builds). A token from the other environment is refused with `503`. |
 
 The `BATON_LLM_*` variables are for the music friend, and for the phone's book recaps when
 the model is on your network. Leave them unset and the gateway still starts and still syncs
@@ -153,6 +160,11 @@ devices.
 | `DELETE /v1/books/{id}` | token | Stop rendering and remove it. |
 | `POST /v1/books/complete` | token | One book task, such as a recap, by the gateway's own model (`{"system","user","max_tokens"}` → `{"text","model"}`), for a phone that reaches a model only through here. Only when that model is on your network: loopback, `.local`, a private or Tailscale address, or `BATON_LLM_LOCAL=1`; a cloud model is refused with `403` and the reason. At most 32,000 characters in, 2,048 tokens out and 120 seconds. |
 | `POST /v1/speech/preview` | token | A few seconds of a voice (`{"text","voice","speed"}`), for choosing one. |
+| `PUT /v1/push/devices/{uuid}` | token | This install's APNs token for the book-ready push (`{"token":"<hex>","environment":"production"}`); replaces an earlier one. `503` and nothing kept when push is off or the token is for the other environment. |
+| `DELETE /v1/push/devices/{uuid}` | token | Forget the install and the books it waits on. |
+| `GET /v1/library/import` | token | Whether adding music is set up: `{"enabled","writable","folder","maxBytes","musicServer","formats"}`, or `{"enabled":false,"reason"}`. `musicServer` is `NAVIDROME_URL`'s origin; the apps offer "My library" only when it is the server they play from. See [Adding music](#adding-music). |
+| `GET /v1/library/import/{sha256}` | token | Whether these bytes were added before and are still there: `{"path","sha256"}`, or 404. |
+| `PUT /v1/library/import` | token | One track, streamed like a file upload, with `X-Baton-SHA256`, `X-Baton-Format` and the tags as percent-encoded `X-Baton-Title`/`-Artist`/`-Album` (and `X-Baton-Track`). Streamed only for a token holder while importing is on. Saved as `<folder>/<Artist>/<Album>/<NN Title>.<ext>`, never over an existing file, then Navidrome is asked to scan with this server's own `NAVIDROME_USER`. `201` added, `200` duplicate, `401`, `404` off, `413`, `415`, `422`, `500` not writable. |
 | `GET /v1/voices` | token | The voices the voice server offers, for the phone's narrator choice: `{"voices":[{"spec":"kokoro:af_heart","engine":"kokoro","id":"af_heart","language":"en"}],"sources":{"kokoro":"server"}}`. From each engine's `/v1/audio/voices`, kept 60 s; Kokoro's English voices stand in (`"built-in"`) when Kokoro does not answer. |
 
 ### The shared settings document has a revision
@@ -197,8 +209,52 @@ phone can be locked.
   finished first, when space runs out. **An unfinished book is never evicted**, and a new one
   that does not fit is refused with `507` and a reason.
 
+- **The phone that sent a book is told when chapter 1 is stored** (`specs/book-ready-push.md`),
+  by an APNs alert with fixed words ("Chapter 1 is ready") and no title, path or book id: the
+  phone names itself in `X-Baton-Notify-Device` on its first send, and `PUT /v1/push/devices`
+  gave its token. Off without the `BATON_APNS_*` settings; the phone then learns when Baton opens
+  or iOS grants its background refresh, as before.
+
 Synthesis and encoding need not be on the same machine: point `BATON_TTS_KOKORO_URL` at the GPU
 box's Kokoro and run the gateway wherever it already runs.
+
+## Adding music
+
+Navidrome has no upload command: it only knows the files in the folder it scans. So when someone
+picks **Add to my library** in Baton, the app sends the file here and this server writes it into
+that folder, then asks Navidrome to rescan. Off until you set it up
+([`specs/add-music.md`](../specs/add-music.md) has the whole contract).
+
+1. **Run this server where it can write to Navidrome's music folder.** On the same machine, or
+   in a container with the music folder mounted read-write (the gateway's own compose file mounts
+   nothing of the kind by default; add a volume such as `/srv/music:/music`).
+2. **Set `BATON_IMPORT_DIRECTORY`** to a folder inside it, for example `/music/Baton Uploads`. It
+   is made (mode 0755) on the first request if its parent exists. Everything Baton adds goes
+   under it, as `Artist/Album/03 Title.flac`, so it never mixes with the folders you curate.
+3. **Permissions.** The server's user must be able to write that folder. Files are written 0644
+   and folders 0755, so Navidrome can read them even when it runs as another user; if your
+   Navidrome needs group access instead, give the folder to a shared group yourself.
+4. **The scan** uses this server's own `NAVIDROME_USER` and `NAVIDROME_PASSWORD` (sent token-salted),
+   against `NAVIDROME_URL`; the apps send no music-server sign-in. Navidrome only lets an **admin**
+   start a scan; for anyone else the file is still saved and Navidrome finds it at its next
+   scheduled scan (`ND_SCANSCHEDULE`) or through its folder watcher.
+5. **The same music server.** The apps offer "My library" only when `NAVIDROME_URL` names the
+   music server they play from, compared by origin (scheme, host and port). If this server reaches
+   Navidrome by a LAN address and the apps by a public name, they read as different servers and
+   the apps keep tracks on the device instead; point `NAVIDROME_URL` at the address the apps use.
+
+Check it with `curl -s -H "Authorization: Bearer $BATON_GATEWAY_TOKEN" http://gateway.example:8788/v1/library/import`
+(`"enabled":true,"writable":true`). The start-up log says `library import: on (<folder>, max <n> MB)`.
+
+What it guards: the bearer token on every import route, and an upload is streamed to disk only
+for a caller holding it while importing is on (anything else is answered from at most 1 MB in
+memory, with nothing staged); the size cap from the declared length before a byte is read; every folder and file name built from the tags with separators, `..`,
+leading dots and control characters removed; a link inside the folder that leads outside it is
+refused (folders are entered with `O_NOFOLLOW`); nothing is ever overwritten (the final name is
+given with a hard link, which fails when the name is taken, and a taken name becomes `… (2)`); a
+file is only visible under its final name once it is complete, with no empty placeholder. It never fetches a web address itself: a track added
+from a link was downloaded by the app. The request log line names the route and the status,
+never a tag, a path or the sign-in.
 
 ## Pointing the apps at it
 
@@ -237,7 +293,7 @@ readable only by the service user — it holds two passwords. Build the binary w
 ## The second executable: `baton-share`
 
 This package also builds `baton-share`, the service behind song links for friends outside the
-LAN (`https://batonmusic.app/s/<id>#<key>`). It is a separate process and a separate container,
+LAN (`https://share.example/s/<id>#<key>`). It is a separate process and a separate container,
 on purpose: this gateway holds a Navidrome password and an LLM key and stays on the LAN, while
 `baton-share` faces the internet and holds no secret about anyone. What they share is the
 transport.
@@ -246,6 +302,83 @@ transport.
   Progress: [`docs/song-sharing-todo.md`](../docs/song-sharing-todo.md).
 - Code: `Sources/BatonShareServer` (service, store, player page in `Web/`), `Sources/baton-share`.
 - Deploy: `deploy/deploy-share.sh`, then `scripts/publish-site.sh` so `baton_web` routes to it.
+- Settings: `deploy/share.env.example` lists every `BATON_SHARE_*` value with its default.
+
+### Running your own share server
+
+The apps do not select a share server for you. Run this separate service on a machine your
+friends can reach over HTTPS, then enter that HTTPS origin under **Settings → About →
+Sharing** on the Mac or **Settings → Sharing → Share server** on the iPhone. A Baton gateway
+address is not a share-server address; the two executables answer different routes.
+
+For a standalone Docker setup, build from the repository root with the existing pinned image:
+
+```sh
+docker build -f gateway/deploy/share.Dockerfile -t baton-share:local .
+docker volume create baton-share-data
+docker run --rm --user 0:0 --entrypoint /bin/sh \
+  -v baton-share-data:/var/lib/baton-share baton-share:local \
+  -c 'chown 10001:10001 /var/lib/baton-share && chmod 700 /var/lib/baton-share'
+docker run -d --name baton-share --restart unless-stopped \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+  -p 127.0.0.1:8790:8790 -v baton-share-data:/var/lib/baton-share \
+  -e BATON_SHARE_PUBLIC_BASE=https://share.example \
+  -e BATON_SHARE_BLOB_DELIVERY=direct baton-share:local
+```
+
+Replace `share.example` with your HTTPS host. Put a reverse proxy on that machine in front of
+`127.0.0.1:8790`, forwarding the whole origin, including `/s/`, `/m/`, `/b/`, player assets and
+`/v1/share/`. For example, with Caddy already installed, the site block is:
+
+```caddyfile
+share.example {
+    reverse_proxy 127.0.0.1:8790
+}
+```
+
+The app requires HTTPS. Keep port 8790 off the public interface and give the proxy enough
+request-body capacity for the service's enabled upload kinds. `direct` makes the service
+deliver encrypted blobs itself; `accel` is only for a proxy configured with the internal blob
+location and a read-only data mount, as in this repository's owner-specific nginx setup.
+The `deploy/deploy-share.sh` and `deploy/share.compose.yml` files target that owner's host;
+they are not a general installer for another server.
+
+Check `https://share.example/health` returns `{"ok":true}`, then use **Test** in the app's
+Share server settings. Create a song link and open its full URL in a browser. The fragment
+after `#` is the decryption key: do not put it in server logs or support requests. Enter the
+same HTTPS address on each device you share from. Receiving a friend's link needs no server
+of your own, and clearing the setting stops new uploads without losing old-link management.
+
+Song links are enabled by default. Mixtapes, whole books and collections have their own
+switches in `deploy/share.env.example`; enable only the kinds you intend to host. Keep data
+on the persistent volume across restarts. This service stores ciphertext, readable preview
+metadata when chosen, reactions and link activity; it does not provide backup management.
+Document your own logging and retention, protect any operator/statistics credentials in a
+private environment file, and keep those routes private. Never reuse a gateway or music
+server password here. Restrict creation to your own installs with the allowlist below if the
+server is not intended for other sharers.
+
+### Who may make links on your share server
+
+Out of the box, any Baton install that reaches your share server can make links on it. To keep
+it to your own devices, set `BATON_SHARE_ALLOWED_SHARERS` in `share.env` to their sharer ids,
+separated by commas or spaces. A sharer id is the 16-character hex id the service already stores
+for each install (`sharer_id` in its database), never the install's secret. Every other install
+is told "Sharing is paused for now", the same answer as `BATON_SHARE_ENABLED=0`, for songs,
+mixtapes, books, albums and playlists, and it cannot extend its old links, register for reaction
+notifications or enroll for private contact either. Links that already exist keep opening and
+playing for anyone until they expire, listeners can still react, and their sharer can still see
+and revoke them. Leave the value unset or empty for an open server; a malformed entry stops the
+service at start-up rather than guessing. The start-up log line says `creators any install` or
+`creators N listed`.
+
+To find your own ids before you set the list, make a link from each of your devices (or use links
+they already made), then read the ids from the database on the server by link id, the part of the
+link between `/s/` (or `/m/`, `/b/`) and `#`. The key after `#` never reaches the server and is not needed:
+
+```sh
+sqlite3 -readonly <data>/share.sqlite "SELECT DISTINCT sharer_id FROM shares WHERE id IN ('<link id>', '<link id>');"
+```
 
 ```sh
 # Tests on Linux need Swift 6.1 or later: 6.0's XCTest discovery rejects the gateway's

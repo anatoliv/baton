@@ -9,7 +9,8 @@ matching and a 10-band parametric equalizer.
 On the Mac, Baton also runs a small control server so an AI agent, like Claude or
 [Tonebox](https://tonebox.io), can search, queue and steer your music for you.
 
-Baton is made by [Tonebox](https://tonebox.io). The Mac app is free.
+Baton is made by [Tonebox](https://tonebox.io). The Mac app is free. The iPhone app is a one-time
+purchase on the App Store. Neither has a subscription or in-app purchases.
 
 This guide walks through every part of the app in plain language. If you want a quick answer,
 the [FAQ](FAQ.md) is shorter. For the design and architecture, see the
@@ -19,6 +20,7 @@ the [FAQ](FAQ.md) is shorter. For the design and architecture, see the
 
 - [What Baton is, and what it isn't](#what-baton-is-and-what-it-isnt)
 - [The two servers Baton uses](#the-two-servers-baton-uses)
+- [What works without any server of your own](#what-works-without-any-server-of-your-own)
 - [Getting connected](#getting-connected)
 - [Baton on iPhone](#baton-on-iphone)
 - [Shared settings between your devices](#shared-settings-between-your-devices)
@@ -36,12 +38,14 @@ the [FAQ](FAQ.md) is shorter. For the design and architecture, see the
 - [Podcasts](#podcasts)
 - [Internet radio](#internet-radio)
 - [Downloads and offline listening](#downloads-and-offline-listening)
+- [Adding music from a file or a link](#adding-music-from-a-file-or-a-link)
 - [Clippings](#clippings)
 - [Listening to a document](#listening-to-a-document)
 - [Playing music](#playing-music)
 - [Adaptive artwork colors](#adaptive-artwork-colors)
 - [The queue, shuffle, repeat, and autoplay](#the-queue-shuffle-repeat-and-autoplay)
 - [Sleep timer](#sleep-timer)
+- [Sound Machine](#sound-machine)
 - [Alarm and Timer](#alarm-and-timer)
   - [Setting an alarm or a timer](#setting-an-alarm-or-a-timer)
   - [An alarm and a timer together](#an-alarm-and-a-timer-together)
@@ -56,6 +60,7 @@ the [FAQ](FAQ.md) is shorter. For the design and architecture, see the
 - [Scrobbling](#scrobbling)
 - [Finding music you don't have](#finding-music-you-dont-have)
 - [Sharing a song with a friend](#sharing-a-song-with-a-friend)
+  - [Running your own share server](#running-your-own-share-server)
   - [Sharing a song](#sharing-a-song)
   - [What your friend sees](#what-your-friend-sees)
   - [When a friend sends you a song](#when-a-friend-sends-you-a-song)
@@ -186,9 +191,9 @@ On the iPhone:
   tap **Show Server Details** and pass Face ID or your passcode. **Set up from a Mac…** brings
   your Mac's connection across. While you are trying the demo library, **Connect to
   Navidrome…** lets you type your own server in.
-- **Baton server:** **Settings → Music Friend**. Set **Answers come from** to **Baton server**,
-  and the **Baton server** section appears with the address and the **Baton server token**.
-  Books, your place and the files for your Mac all use these two fields.
+- **Baton server:** **Settings → Baton server**. Enter the address and the **Baton server
+  token**, then tap **Test**. Books, your place, shared settings and files for your Mac use
+  these fields. The Music Friend can use them too: set **Answers come from** to **Baton server**.
 
 **The Baton server's address and token.** The address is the machine's name or IP address and
 the port, such as `http://192.0.2.10:8788`. The Baton server listens on port 8788 unless you
@@ -196,6 +201,37 @@ changed it, and Baton drops a `/v1` from the end if you paste one. The token is 
 you make up when you set the server up. Both devices send it, so the server knows the request is
 yours. Setting up the server itself is described in
 [Running your Baton server](#running-your-baton-server).
+
+---
+
+## What works without any server of your own
+
+Baton is free and does not include hosted book, voice or sharing services. Each optional
+server starts as **Not set up**. Enter its address in Settings when you want to use it.
+Until then, Baton sends no books, speech text or share uploads to that service.
+
+You can try the demo library without a server. With your own music server, you get the
+music player, downloads, equalizer, podcasts and radio. On a Mac with Apple silicon, you
+can also make audiobooks on the Mac with its built-in voices.
+
+- **Books made on a server, shared settings and files between devices:** run a Baton server.
+  Set it up under **Settings → Remote → Baton server** on the Mac or
+  **Settings → Baton server** on the iPhone.
+- **Speech voices:** run Kokoro, Chatterbox or an expressive voice server and enter its
+  address under **Settings → Speech** on the Mac. Without one, spoken summaries use the
+  system voice. Speech server addresses start empty; loopback examples are placeholders.
+- **Transcription:** run a Whisper server and set it up under **Settings → Speech →
+  Transcription** on the Mac or **Settings → Transcription** on the iPhone.
+- **Sharing songs, mixtapes, albums, playlists and books:** run a share server. Enter its
+  HTTPS address in **Settings → About → Sharing** on the Mac or
+  **Settings → Sharing → Share server** on the iPhone.
+- **The music friend:** choose a model provider or your Baton server under
+  **Settings → Remote** on the Mac or **Settings → Music Friend** on the iPhone.
+
+An existing Mac keeps a working local speech setup: if an old unset loopback address answers
+once during migration, Baton saves it. A fresh install does not run that migration probe.
+Public infrastructure such as the Mac update feed and the supporters list stays available;
+[Privacy and security](#privacy-and-security) lists those requests.
 
 ---
 
@@ -241,22 +277,31 @@ it unchanged. Where the two differ, the section says so.
 
 The main differences are these. **Settings** is not a window you open with ⌘,, and it
 is not a tab either: tap the gear button at the top of **Home** and it opens as a sheet, with
-**Done** to close it. The tabs along the bottom are **Home**, **Albums**, **Library** and
-**Search**, plus **Friend** once the music friend has passed its connection test. There's no
-menu-bar controller, and no window to keep in a corner of a screen.
+**Done** to close it. The waveform button beside the gear opens the
+[Sound Machine](#sound-machine), even with no music playing. The tabs along the bottom are
+**Home**, **Albums**, **Library** and **Search**, plus **Friend** once the music friend has passed
+its connection test. There's no menu-bar controller, and no window to keep in a corner of a
+screen.
+
+The **Library** tab is where everything else lives: **Liked**, **Playlists**, **Artists**,
+**Genres**, **Later**, **History**, **Downloads**, **On This iPhone**, **Clippings**, **Books**,
+**Podcasts**, **Radio** and **Folders**. The **+** at the top of Library
+[adds a track from a file or a link](#adding-music-from-a-file-or-a-link). Mixes are shelves on **Home** rather than a screen of their own. Some of these
+do less than they do on the Mac, and their sections below say how.
 
 It's on the App Store as
 [Baton: Navidrome Music Player](https://apps.apple.com/app/id6798304294), and it needs iOS 18
-or later. Unlike the Mac app it costs money, which is what covers the Apple developer account the
-Mac build is signed and notarized with. The source is in the repository under the same licence,
-so you can build and install it yourself instead.
+or later. It is a one-time purchase of $5.99, with no subscription and nothing locked behind
+in-app purchases; that price pays for the Apple developer account the app is signed with. The
+source is in the repository under the same licence, so you can build and install it yourself
+instead.
 
 ### Getting your Mac's setup onto your phone
 
 Typing a server address, a username and a long password into a phone keyboard is the worst part
 of setting up any music app, so there are three ways to do it. The first-run screen, **Connect to
-Navidrome**, offers all three. Later, the first two are under **Settings → Music server → Set up
-from a Mac…**.
+Navidrome**, has a **Set up from a Mac** row that leads to the first two, and a form for the
+third. Later, the first two are under **Settings → Music server → Set up from a Mac…**.
 
 - **Scan a code.** On the Mac, open **Settings → Remote → Link a device → Show pairing code**.
   On the phone, choose **Scan a code from your Mac** and point the camera at it. Your server
@@ -269,9 +314,11 @@ from a Mac…**.
   and you'll need the passphrase you chose. This is the one that works when the two devices
   aren't on the same network. [Backing up and restoring your
   settings](#backing-up-and-restoring-your-settings) says what the file holds.
-- **Type it in.** The first-run screen takes a server address, a username and a password,
-  exactly as the Mac's first run does. While you are trying the demo, **Settings → Music server
-  → Connect to Navidrome…** does the same.
+- **Type it in.** The first-run screen takes a server address and, under **Sign in with**,
+  either **Username & password** or an **API key**, as the Mac's first run does. If your server
+  sits behind an access gateway that wants a header of its own (Cloudflare Access, for example),
+  open **Advanced** and enter the **header name** and **value**. While you are trying the demo,
+  **Settings → Music server → Connect to Navidrome…** does the same.
 
 Your likes, ratings, playlists and play counts don't need any of this. They live on your
 Navidrome server, and both apps read and write them as the same user, so they are already the
@@ -314,6 +361,8 @@ Baton puts what's playing where you actually glance.
   **Like this track**.
 - **Alarms and timers.** On iOS 26 and later, a running alarm or timer has its own Live Activity
   with a countdown. See [Alarm and Timer](#alarm-and-timer).
+- **Control Center.** Add the **Sound Machine** control from Control Center's edit screen. It
+  starts the last sound you played, or stops it. See [Sound Machine](#sound-machine).
 
 Tapping any widget opens Baton's full player.
 
@@ -338,6 +387,12 @@ In the **Shortcuts** app, search for Baton and you'll find **Play music**, **Pau
 **Play or pause**, **Next track**, **Previous track**, **Like the current track** and **Play
 songs matching**. Use them in an automation the way you'd use any others: start a playlist when
 you arrive somewhere, or pause when a Focus begins.
+
+The [Sound Machine](#sound-machine) answers too. Say **"Start the sound machine in Baton"** for
+the last sound or mix you played, **"Play Rain in Baton"** (or any other sound's name) for one
+sound, and **"Stop the sound machine in Baton"** to end it. In Shortcuts the same actions are
+**Start Sound Machine**, which takes a **Sound** and a number of **Minutes**, **Stop Sound
+Machine**, and **Sound Machine**, which turns it on or off.
 
 These run the same commands the music friend and the app's own buttons use, so Siri and the
 friend always behave the same way.
@@ -364,8 +419,8 @@ it arrived.
 <!-- baton:audience iphone -->
 
 The music friend's API key costs money when it's used, and a phone in someone else's hand is
-already unlocked. So on **Settings → Music Friend** the key and the Baton server token stay
-masked until Face ID or Touch ID passes. The same goes for your music server's address and user
+already unlocked. So the key on **Settings → Music Friend**, and the token on **Settings → Baton
+Server**, stay masked until Face ID or Touch ID passes. The same goes for your music server's address and user
 under **Settings → Music server**, until you tap **Show Server Details**.
 
 Two things about it are deliberate. It falls back to your passcode (**Use Passcode**), so a wet
@@ -390,6 +445,8 @@ A few things on the iPhone bend to how you actually listen:
 - **Albums as a grid or a list.** The sort menu on Albums also switches the **Style**.
 - **Keep the screen awake.** **Settings → Display → Keep the screen awake**, for a phone propped
   on a dock. It's off by default because it costs battery.
+- **Light or dark.** **Settings → Sound → Appearance** picks **System**, **Light** or **Dark**.
+  The full player stays dark whichever you choose.
 
 ### The demo library
 <!-- baton:audience iphone -->
@@ -446,6 +503,7 @@ you, [The two servers Baton uses](#the-two-servers-baton-uses) explains them.
 | The music friend: where answers come from, provider, model, base URL, and whether it speaks replies aloud | The play queue (it has a route of its own, below) |
 | The friend's own switches: understand plain English, let it look around first, remember what you tell it | |
 | What the friend remembers and has learned, and your clippings list | |
+| Your share server's address | |
 
 Three of those deserve a word.
 
@@ -513,9 +571,9 @@ the first device. After that the Mac syncs on its own: at launch, whenever you s
 app, and every so often while a window is open. **Sync now** is there for when you don't want to
 wait.
 
-**On the iPhone**, open **Settings → Music Friend** and set **Answers come from** to **Baton
-server**. The **Baton server** section appears with the same two fields: the address and the
-**Baton server token** you chose when you set the server up.
+**On the iPhone**, open **Settings → Baton server**. Enter the address and the **Baton server
+token** you chose when you set the server up, then tap **Test**. This setup is independent of
+the Music Friend's route. Shared settings remain off while no Baton server is set up.
 
 The green light on both means a request that just happened, not that the fields are filled in.
 Editing either field clears it, because the old answer belonged to a different address.
@@ -583,14 +641,16 @@ with a link to the section that covers it:
 - **[Radio](#internet-radio)**: internet radio stations.
 - **[Downloads](#downloads-and-offline-listening)**: everything you've saved for offline play,
   with a count badge.
+- **[Added Music](#adding-music-from-a-file-or-a-link)**: tracks you added and kept on this Mac.
 - **[Folders](#browsing-by-folder)**: your music as the folders on disk.
 
 Right-click a section to hide it (**Hide** and its name), or choose **Show All Sections** to
 bring hidden ones back. Home can't be hidden. The **Go** menu lists every section, so it's the
 way back to one you hid.
 
-On the iPhone, the same places are spread across the tabs: **Home**, **Albums**, **Search**, and
-**Library**, which holds the rest as rows.
+On the iPhone, the same places are spread across the tabs: **Home** (with the mixes as shelves),
+**Albums**, **Search**, and **Library**, which holds the rest as rows, plus **Friend** once the
+music friend is set up. See [Baton on iPhone](#baton-on-iphone).
 
 Across list views you can select several rows at once and act on them together. See
 [Rating, liking, and multi-select](#rating-liking-and-multi-select).
@@ -644,7 +704,7 @@ On the Mac, the shelves are:
 
 On the iPhone, the Home tab has **Recently Played**, **Your Mixes**, **Recently Added**,
 **Daily Mixes**, **From Your Music Server** and **Rediscover**. The gear button at the top opens
-Settings.
+Settings, and the waveform button beside it opens the [Sound Machine](#sound-machine).
 
 Everything on Home is one click or tap to start. It's meant to be the "just play me something"
 screen. Until you've played a few things it stays mostly empty, with a note that it fills in as
@@ -670,6 +730,9 @@ Searches** on the phone. The albums and artists you opened from a search appear 
 Opened**. That's often the faster way back, since what you wanted was the record, not the words
 you used to find it.
 
+On the phone, a live search is remembered when it runs, even if you don't press the keyboard's
+Search key or find a match. Clear the search field to see your recent queries again.
+
 Both are shared between your Mac and your phone once
 [shared settings](#shared-settings-between-your-devices) are set up. They're **merged, not
 overwritten**: a search made on one device is added to what the other already had, so nothing you
@@ -684,22 +747,24 @@ server's list, and switching back brings the first one back.
 ## Mixes
 
 Mixes are playlists Baton assembles for you from how you actually listen. You don't build
-them. They refresh from your library and your history. Open **Mixes** to see them.
-There are six standing mixes:
+them. They refresh from your library and your history. On the Mac, open **Mixes** to see them;
+on the iPhone they are shelves on **Home**. There are six standing mixes:
 
 - **Most Played**: the tracks you return to most.
-- **Fresh Additions**: the newest music in your library.
+- **Just Added**: the newest music in your library.
 - **Top Rated**: your highest-rated tracks.
 - **On Repeat**: what you've been playing a lot lately.
 - **Forgotten Favorites**: music you liked but haven't played in the last month.
 - **Discover**: a random shuffle across your library, for the things you haven't heard much.
 
-Below those is a **Genres** section: one card per genre you listen to, up to a dozen, each
-showing how many songs it holds. Tap it to play that genre as a mix.
+If your music server builds playlists of its own (smart playlists, for example), they appear
+under **From Your Music Server**. Below those is a **Genres** section: one card per genre you
+listen to, up to a dozen, each showing how many songs it holds. Tap it to play that genre as a
+mix. On the iPhone the genres are the **Daily Mixes** shelf.
 
-Each mix has its own page. From there you can **Play** it, **Shuffle** it, add it to the
-**Queue**, or **download the whole thing** for offline listening. You can also sort or filter
-within a mix while keeping its ranked order.
+Each mix has its own page. On the Mac you can **Play** it, **Shuffle** it, add it to the
+**Queue**, or **download the whole thing** for offline listening, and sort or filter within it
+while keeping its ranked order. On the iPhone a mix's page has **Play** and **Shuffle**.
 
 There's also an agent-built variety of mix. If you ask an agent for something like "an
 upbeat 40-minute focus mix," Baton can assemble a set from your library that lands close to
@@ -713,14 +778,15 @@ the length you asked for and either queue it or save it as a playlist. See
 **Albums** and **Artists** are the classic ways through a library.
 
 - Browse albums in a **grid** or a **list**. Sort them by recently added, recently played,
-  most played, name, artist, track count, play time, liked, top rated, or at random, in
-  either direction.
+  most played, name, artist, year, track count, play time, liked, top rated, or at random. On
+  the Mac each sort runs in either direction; on the iPhone the sort menu also holds the
+  **Style** (grid or list).
 - **Artists** default to a list showing each one's album, track, and time counts, with a
-  grid option. Sort by name or number of albums. Open an artist to see their bio (where your
-  server has one) and their albums.
-- Both browsers have a **Hide auto-imports** toggle for filtering out auto-imported or junk
-  albums, and the Artists list has a **Duplicates** toggle that shows only artists whose
-  names look like duplicates, which is handy for tidying a messy library.
+  grid option. On the Mac, sort by name or number of albums. Open an artist to see their bio
+  (where your server has one) and their albums.
+- On the Mac, both browsers have a **Hide auto-imports** toggle for filtering out
+  auto-imported or junk albums, and the Artists list has a **Duplicates** toggle that shows only
+  artists whose names look like duplicates, which is handy for tidying a messy library.
 - Hover a row or right-click for quick actions: play, shuffle, add to queue, **Find Similar
   (Radio)** (an endless "more like this"), pin, download, and save as a playlist.
 - Open any album or artist to play, shuffle, queue, or download it, and to like or rate
@@ -731,7 +797,8 @@ the length you asked for and either queue it or save it as a playlist. See
 > from your server directly. Instead, **Mark for Removal** unlikes a track and rates it one
 > star, the lowest. That's a signal a separate server-side cleanup routine can read to prune
 > those tracks later. If you don't run such a routine, marking for removal simply unlikes and
-> low-rates the track.
+> low-rates the track. On the Mac, an artist's menu and the albums' selection bar have **Mark All
+> for Removal**, which does the same to every track in them.
 
 ---
 
@@ -818,9 +885,13 @@ counts it reports to your server, and a free, local alternative to Last.fm or Li
 records a listen only once you've really played a track (the same point that counts for
 [scrobbling](#scrobbling): half the track or four minutes), so skips don't clutter it.
 
-From the log's menu you can turn logging off on this device, **export your history as
-ListenBrainz JSON or CSV**, **import listens** from elsewhere, or **clear** it. Clearing only
+On the Mac, the log's menu turns logging off on this device, **exports your history as
+ListenBrainz JSON or CSV**, **imports listens** from elsewhere, or **clears** it. Clearing only
 affects your local list and stats. It doesn't touch your server's play counts.
+
+On the iPhone, History has three views, **Recent**, **Top Tracks** and **Top Artists**, with the
+same **This Week**, **This Month** and **All Time** choices. Its menu has **Record history** and
+**Clear history…**; export and import are on the Mac.
 
 The **Recently Played** list in an alarm's **What to Play** picker comes from this same log. See
 [Choosing what plays](#choosing-what-plays).
@@ -831,8 +902,8 @@ Your Navidrome server records every play, from every device, against your user, 
 been the real record. Baton also keeps a small log on each device, which is what makes History
 open instantly and work with no connection.
 
-On iPhone, **Recent** reads from the server by default, so it includes what you played on the
-Mac. Switch to **This iPhone** for the on-device log. **All-time Top Tracks** comes from the
+On iPhone, **Recent** reads from the server by default (**All devices**), so it includes what you
+played on the Mac. Switch to **This iPhone** for the on-device log. **All-time Top Tracks** comes from the
 server. The weekly and monthly rankings can only come from the device, because a Subsonic server
 keeps a running count rather than a dated list of plays.
 
@@ -843,8 +914,9 @@ untouched.
 
 ## Podcasts
 
-The **Podcasts** tab plays podcast episodes through the normal player. There are two ways a
-show can get here, and Baton picks the right one for your server automatically:
+**Podcasts** plays podcast episodes through the normal player. It's a section in the Mac's
+sidebar and a row in the iPhone's Library tab. On the Mac there are two ways a show can get
+here, and Baton picks the right one for your server automatically:
 
 - **Shows your server hosts.** If your server manages podcasts itself (some Subsonic servers
   do), those channels show up here. Navidrome doesn't offer podcasts through its API, so on a
@@ -884,6 +956,20 @@ it's on by default.
 You can also send an episode to an HTTP endpoint of your choice, for example a transcription
 service, using [webhook actions](#webhook-actions).
 
+On the Mac, the show list has **Refresh**, and a show's right-click menu has **Unsubscribe**.
+While an episode plays, the speed menu in the now-playing bar and the full-screen player sets
+how fast it goes.
+
+### Podcasts on iPhone
+<!-- baton:audience iphone -->
+
+The iPhone follows shows by their RSS feed only. Tap **+**, paste the address into **Add podcast
+feed**, and tap **Subscribe**. To stop following a show, swipe its row or touch and hold it and
+choose **Unsubscribe**. Inside a show, tap an episode to play it; the rest of the show isn't
+queued behind it. The **Playback speed** control at the top of a show sets how fast its episodes
+play. The Latest Episodes strip, sorting, marking episodes played and downloading episodes are on
+the Mac.
+
 Podcasts are deliberately left out of [scrobbling](#scrobbling). A podcast isn't a "listen"
 in the Last.fm sense.
 
@@ -891,8 +977,9 @@ in the Last.fm sense.
 
 ## Internet radio
 
-If your server hosts internet-radio stations, or you add your own, the **Radio** tab plays
-them alongside your library.
+If your server hosts internet-radio stations, or you add your own, **Radio** plays them
+alongside your library. It's a section in the Mac's sidebar and a row in the iPhone's Library
+tab.
 
 - **Add, edit, or remove a station.** Click **Add Station** and give it a **name** and a
   **stream URL**. Any `http://` or `https://` address works, including plain-HTTP streams
@@ -918,14 +1005,20 @@ place of track skip. The scrubber, queue and rating controls tuck away, because 
 nothing to seek or rate on a live stream. The volume slider and the [sleep timer](#sleep-timer)
 keep working, though the menu-bar menu hides its **Sleep Timer**, **Set Alarm…** and **Start
 Timer…** while a station plays. Play anything from your library and the radio
-stops, and the library player takes over.
+stops, and the library player takes over. A station has no full-screen player, so clicking the
+bar's title does nothing while one plays.
+
+**On the iPhone**, **Add station** takes a **Name** and a **Stream URL**, with no homepage. In the
+list layout, touch and hold a station for **Edit…**, **Open homepage** and **Delete**; the grid
+has no menu, and there is no sorting.
 
 ---
 
 ## Downloads and offline listening
 
 Baton can save tracks, albums, mixes, playlists and podcast episodes to your device and play them
-straight from there. That helps in two ways: local files give you true gapless quality without
+straight from there. (On the iPhone, you download songs, albums and playlists; mixes and podcast
+episodes download on the Mac.) That helps in two ways: local files give you true gapless quality without
 streaming again, and they keep your favorites with you when you're offline. **Baton prefers a
 downloaded copy over streaming automatically**, and the **Downloads** item in the Mac's sidebar
 carries a badge with how many you've saved.
@@ -941,6 +1034,8 @@ On the Mac, the Downloads screen manages everything you've saved:
   **Add to queue**, **Save as a new playlist**, **Add to an existing playlist**, or **Delete**
   them together.
 - **See the footprint.** The header shows the **total size on disk**.
+- **Follow progress.** While downloads run, a line above the list says how many are in flight.
+  If some fail, it says how many, with **Retry**.
 - **Offline mode.** Turn on **Offline mode** to keep playback on your local files and never
   stream. Browsing new things, and playing anything you haven't downloaded, still needs the
   server.
@@ -961,6 +1056,50 @@ the streaming quality settings (see [How much data it uses](#how-much-data-it-us
 
 See also: [Scrobbling](#scrobbling). Plays you make offline wait in a queue and are sent once
 you're back online.
+
+---
+
+## Adding music from a file or a link
+
+You can add a track that isn't in your library yet: a file on your Mac or iPhone, or a link
+straight to an audio file. Open **File → Add Music…** (⇧⌘A) on the Mac, or drop an audio file on
+the window. On the iPhone, tap **+** in the Library tab, or open an audio file in Baton from Files
+or the share sheet.
+
+1. **Choose where it comes from**: **From Files**, or **From a Link**. A link has to start with
+   `https://` and lead to the audio file itself (MP3, M4A, FLAC, Ogg, WAV or AIFF). A web page,
+   such as a YouTube or streaming page, won't work: Baton adds files, it doesn't pull music out of
+   pages.
+2. **Check the details.** Baton reads the title, artist and album from the file (or guesses them
+   from its name) and shows its size and length. You can change them before you add it.
+3. **Choose where it goes**, under **Add it to**:
+   - **My library** puts the file into your music library, so it's there on every device
+     and in every app that uses your music server, and you can like it, rate it, share it and put
+     it in playlists. This needs your Baton server set up for it (below). Tap **Add to Library**;
+     Baton asks your music server to look for new music, finds the track, and offers **Play**.
+   - **Keep on this Mac** (or **this iPhone**) stores it in Baton only, under **Added Music** in the Mac's sidebar or
+     **On This iPhone** in Library. It plays like anything else, but it can't be shared,
+     scrobbled, liked or put in playlists on your music server, because the server doesn't know
+     about it. On the iPhone it's included in your device backup.
+
+Baton notices when you add the same file twice and offers the one you already have.
+
+**Setting up "My library".** Navidrome has no way to receive a file from an app, so Baton
+hands the file to your own [Baton server](#the-two-servers-baton-uses), which saves it into a folder
+inside your music folder and asks Navidrome to scan it. Three things need to be true:
+
+- Your Baton server can write to Navidrome's music folder: it runs on the same machine, or its
+  container has that folder mounted with write access.
+- `BATON_IMPORT_DIRECTORY` in its settings names the folder to write to, for example
+  `/music/Baton Uploads`. It's off until you set it.
+- Its Navidrome login (`NAVIDROME_USER`) is an admin, because only an admin can start a scan.
+  With another user the file is still saved, and it appears after Navidrome's next scheduled
+  scan.
+
+Your Baton server uses its own Navidrome login for this. Your music-server sign-in never leaves
+your device. **My library** is only offered when your Baton server adds music to the same
+music server the app is playing from; if they differ, the app says so. The full setup is in the
+[Baton server guide](gateway/README.md), under "Adding music".
 
 ---
 
@@ -1258,7 +1397,7 @@ the Baton server's own setup, not with this Mac's Voice engine for books.
 
 **On the iPhone** there is no choice to make. The phone has no voices of its own, so every book
 is made on your Baton server with its voice server. **Settings → Documents** says so.
-It needs the Baton server's address and token under **Settings → Music Friend**, and the
+It needs the Baton server's address and token under **Settings → Baton server**, and the
 Baton server's voice server answering. When the Baton server cannot make a book, **Send to my Mac**
 hands it to Baton on your Mac instead.
 
@@ -1352,6 +1491,12 @@ and your place is kept.
 
 ### Book storage
 
+On the iPhone, books made on your own Baton server appear when you open Baton or when iOS
+allows it to refresh in the background. An instant "Chapter 1 is ready" notification requires
+the app developer's APNs push key, which a server you run yourself does not have. Baton asks
+for notification permission only after the configured server accepts a push registration.
+Without that acceptance, background refresh still works.
+
 A book takes about a third of a megabyte for each minute of listening: a 25 page story is about
 25 MB. These controls are in the open book (under **Storage** on the iPhone, beside its size on
 the Mac) and in the book's menu in Books:
@@ -1411,9 +1556,13 @@ like a password or key is taken out before any text is sent.
 
 On the Mac, a bar sits at the bottom of the window the whole time. Expanded, it gives you the
 scrubber, the transport controls (previous, play and pause, next), volume, the queue, the sleep
-timer's moon, the alarm clock, and the AirPlay picker. While a timer runs or an alarm is due, a
-small pill beside the clock shows it (see [Alarm and Timer](#alarm-and-timer)). You can
-**collapse the bar to a slim strip** to save space with ⌃⌘J, and expand it again the same way.
+timer's moon, the alarm clock, the [Sound Machine](#sound-machine) button, and the AirPlay
+picker. The artwork carries a small heart for liking the track, and clicking it opens the
+full-screen player. While a podcast or a book plays, a speed menu appears too. Another button
+switches to the [Mini Player](#the-floating-mini-player). While a timer runs or an alarm is due,
+a small pill beside the clock shows it (see [Alarm and Timer](#alarm-and-timer)). You can
+**collapse the bar to a slim strip** to save space, with its chevron or ⌃⌘J, and expand it again
+the same way.
 
 ### The little bars that mark what's playing
 
@@ -1433,9 +1582,13 @@ mark the row.
 ### Full-screen Now Playing
 
 Open the full-screen player for big artwork, a soft backdrop tinted from the album art, and a
-**waveform scrubber** for tracks you've downloaded. Along the side are panels for the **Queue**,
+**waveform scrubber** for tracks you've downloaded. Along the side are panels for **Up Next**,
 **Lyrics** and **Related** tracks, plus **Transcript** (or **Read Along** for a book). On the
 Mac, **Space** plays or pauses and **Escape** leaves full screen.
+
+On the Mac, the **Playing from** line at the top names the album, playlist, artist or folder the
+music came from; click it to go there. A bin button marks the current track for removal, after
+asking (see the note under [Albums and artists](#albums-and-artists)).
 
 On the Mac, click **Appearance** beside AirPlay to choose **System**, **Light** or **Dark**
 directly. The full player and Mini Player share this choice with Settings. **System** follows
@@ -1443,7 +1596,10 @@ your Mac's appearance.
 
 On the iPhone, tap the mini player to open the full player. Its row of controls holds Up Next,
 Lyrics, Transcript (or Read Along), Related, the speed button for books and podcasts, AirPlay,
-the alarm clock and the sleep timer's moon.
+the Sound Machine, the alarm clock and the sleep timer's moon. Above them are a star rating and a
+heart on the artwork, the volume slider with mute, and a line with the file's format and bitrate.
+Tap the total time to see the time remaining instead, and touch and hold the title for the
+song's menu.
 
 **Tip:** the link `baton://player` opens the full player directly, in both apps. It's the link the
 iPhone's widgets use.
@@ -1473,8 +1629,8 @@ which are made a different way.
 
 Baton has a borderless, always-on-top **Mini Player** window (⌥⌘M, or **Playback → Mini
 Player**). It's a compact card you can park in a corner while you work in other apps, showing the
-current track, artwork, the scrubber, the rating, and what's up next, and it expands for a little
-more. Opening it closes the main window. On macOS 26 and later it's drawn with Liquid Glass.
+current track, artwork and the scrubber. Click its chevron to expand it for volume, the rating
+and what's up next. Opening it closes the main window. On macOS 26 and later it's drawn with Liquid Glass.
 
 ### The mini player on iPhone
 <!-- baton:audience iphone -->
@@ -1500,6 +1656,8 @@ that holds, from the top:
   Station** for radio), **Mute**, and **Like** or **Unlike**.
 - **Volume** (100, 75, 50, 25 or 0 percent), **Sleep Timer**, **Set Alarm…** and **Start
   Timer…**. The last three are hidden while a radio station plays.
+- A **Sound Machine** section, with your saved mixes and sounds, and **Stop Sound Machine**
+  while one plays.
 - **Open Baton**, **Mini Player** and **Recent Summaries…**.
 - **Copy MCP Endpoint**, **Settings…**, **Check for Updates…**, **What's New…**, **About Baton**
   and **Quit Baton**.
@@ -1523,8 +1681,10 @@ cosmetic. Nothing about your library or your playback changes.
 
 ## The queue, shuffle, repeat, and autoplay
 
-**The queue.** Drag to reorder it, remove tracks, or clear it. Baton remembers your queue
-between launches (the tracks, your position, and where the queue came from) and restores it
+**The queue.** On the Mac, open it from the queue button in the now-playing bar: drag to reorder
+it, remove tracks, turn on **Autoplay**, **Save as Playlist**, or **Clear** it. On the iPhone,
+**Up Next** in the full player has **Edit** for reordering and removing. Baton remembers your
+queue between launches (the tracks, your position, and where the queue came from) and restores it
 paused the next time you open the app.
 
 **Play, Pause and Resume.** The Play button on an album, playlist, artist, mix, folder or
@@ -1576,6 +1736,83 @@ tool, in minutes only (it has no end-of-track choice). The iPhone's music friend
 
 See also: [Alarm and Timer](#alarm-and-timer). The sleep timer stops music, and an alarm starts
 it.
+
+---
+
+## Sound Machine
+
+The Sound Machine plays a steady sound for as long as you choose, on its own or quietly under your
+music. It is handy for falling asleep, for covering a noisy street, or for focus.
+
+**Where to find it.** Tap the waveform button beside the clock and the moon: in the full player
+on the iPhone, and in the now-playing bar and the full-screen player on the Mac. On the iPhone,
+the same button sits beside Settings at the top of Home, so you can start it with no music
+playing. The moon's menu has a **Sound Machine** section too, and so does the menu-bar menu on
+the Mac, where choosing a sound starts it straight away. While it plays, a small pill above the
+mini player (beside the clock on the Mac) shows what is playing and the time left. Tap the pill
+to change it, or its **✕** to stop.
+
+**Sounds.** Noise, Fan, Hair Dryer, Dryer, Rain, Tent Rain, Thunder, Ocean, Lake, Sea Cave,
+Underwater, Stream, Waterfall, Shower, Fireplace, Forest, Frogs, Crickets, Summer Night, Wind,
+Snowstorm, Wind Chimes, Clock, Cat Purr, Train, Intercity and Airplane. When nothing is playing, tapping a sound chooses it, and **Start** plays it. While
+something is playing, tapping a sound switches to it with a gentle crossfade, and the time left
+stays the same. Every sound has a **Tone** slider, darker to brighter, so you can take the edge
+off rain or bring up a crackle, and each sound keeps its own Tone when you come back to it.
+
+Dryer, Tent Rain, Thunder, Lake, Sea Cave, Underwater, Waterfall, Shower, Forest, Frogs, Crickets,
+Summer Night, Snowstorm, Wind Chimes, Clock, Cat Purr, Train, Intercity and Airplane are
+recordings of the real thing. They come with the App
+Store and TestFlight builds and with the Mac download from batonmusic.app. Only a copy you build
+yourself from the public source leaves them out: it has the other sounds, which Baton makes as it
+plays. A saved mix that
+includes one of them plays the rest of the mix.
+
+Underwater and Snowstorm are mostly deep sounds. A phone's own speaker plays little of them,
+so they are best on headphones or a speaker with some bass.
+
+**Your own sounds.** Under the sounds is a **Your Sounds** row. Tap it to add a sound of your
+own, **From Files** or **From a Link**, and to see the ones you have added by name. Baton takes
+a sound at least 20 seconds long and keeps up to 10 minutes of it, the first 10 of a longer
+recording. It trims any silence at the start and end, evens out the loudness so it sits with the
+other sounds, and joins the end to the start so the loop doesn't click. Tap **Preview** to hear
+it join, then **Save**. A link has to start with https:// and point straight at an audio file,
+such as an MP3, M4A or WAV, of up to 200 MB; Baton can't take sound from YouTube or streaming
+pages. (Plain http:// works only for a server on your own network.) Tap one of your sounds to
+play it, the way you tap a tile, and while it plays the row shows its name. Your sounds go in
+mixes, take a Tone, and can be renamed or deleted from the **⋯** button beside each (deleting
+one also takes it out of any saved mix). They stay on the device you added them on, up to thirty
+of them. On the Mac an agent can start one by name with the `sound_machine` tool. Siri and
+Shortcuts don't know them by name yet.
+
+**Noise.** The Noise tile holds three colours of noise: White is a bright hiss, Pink is softer, and
+Brown is a deep rumble. Pick one with the **White**, **Pink** and **Brown** buttons under Noise in
+the mix. Next time you tap Noise, it plays the colour you used last, Pink at first.
+
+**Mixing.** To play sounds together, tap **Add to Mix** under the mix and choose another sound, up
+to four at once. Each one has its own volume and Tone, and the minus button takes one out. Tapping
+a tile while a mix plays switches back to that one sound. **Save Mix…** keeps the combination
+under a name, and saved mixes appear in the sheet and the menus. To change a sound in the mix
+without starting over, tap its name.
+
+**How long.** Choose 15, 30 or 45 minutes, 1, 2 or 3 hours, **Until…** a time, **Alarm** (until
+your next Baton alarm) or **On** to keep playing. Baton remembers your last sound, volume and
+length, so next time one tap starts it. It fades in over about ten seconds and fades out over the
+last minute, and when an alarm or timer goes off it fades out so you hear the alarm. If you chose
+**Alarm** and then turn the alarm off, it stops an hour later rather than playing all night.
+
+**Separate from the music.** The Sound Machine is not part of the queue. Skipping, shuffling and
+the [sleep timer](#sleep-timer) leave it alone, so you can fall asleep to music for half an hour
+and keep the rain going all night. On the iPhone a phone call pauses it, and unplugging headphones
+stops it. On the Mac it stops when the Mac goes to sleep.
+
+**Without opening Baton.** On the iPhone, ask Siri to "start the sound machine in Baton", use the
+**Start Sound Machine** and **Stop Sound Machine** shortcuts, or add the **Sound Machine** switch to
+Control Center. When no music is playing, the Lock Screen shows the Sound Machine and its pause
+button stops it. On the Mac an agent can use the `sound_machine` tool.
+
+**Keep it quiet.** A sound machine works best just loud enough to cover other noise. For a baby,
+keep the speaker well away from the cot and prefer a timer to all night. Baton makes no claims
+about health or sleep.
 
 ---
 
@@ -1812,8 +2049,10 @@ bands behind the **Bands** row.
   narrow the band is, from 0.3 to 10), and its **gain** (plus or minus 12 dB).
 - A live **response curve** shows the shape you're building as you go.
 
-Because it's parametric, you're not stuck with fixed frequencies: you can move each band where
-you want it.
+Because it's parametric, you're not stuck with fixed frequencies: on the Mac you can move each
+band where you want it. On the iPhone, **Bands** shows the ten bands at their standard
+frequencies as gain sliders, from −12 to +12 dB in half-decibel steps; frequency and Q are set on
+the Mac, and the curve follows you through [shared settings](#shared-settings-between-your-devices).
 
 **The preset name always describes the curve you have**, rather than the last button you
 pressed. Move a band and it becomes **Custom**. Move every band back to zero and it says **Flat**
@@ -1853,6 +2092,12 @@ Mac it takes effect after you quit and reopen Baton**, and the setting says so.
   ⌘A to select everything, and then apply a batch action to the whole selection.
   Depending on the screen, batch actions include like or unlike, add to queue, save as a
   playlist, download, and delete.
+- **Right-click a song** on the Mac for its menu: **Get Info**, **Play**, **Play Next**, **Add to
+  Queue**, **Start Radio**, **Find More Like This…**, **Set Alarm…**, **Start Timer…**, **Go to
+  Album**, **Go to Artist**, **Add to Playlist** (with **New Playlist…**), **Share…**, and any
+  [webhook actions](#webhook-actions) you've set up. Song lists also offer **Don't Play in Radio**,
+  which keeps a track out of song radio's picks, and **Allow in Radio** to undo it. (On the
+  iPhone the same choice is **Never Play in Radio**.)
 
 ---
 
@@ -1909,7 +2154,8 @@ track among the songs you already own, which is the right answer until you've he
 **Looking outward** asks the same question of public music catalogues instead: given this artist,
 what else is out there? Turn it on with **Settings → Playback → Finding music you don't have →
 Look outside my library** on the Mac, or **Settings → Sound → Look Outside My Library** on the
-iPhone. Then right-click any track or artist and choose **Find More Like This…**, or ask the
+iPhone. Then right-click a song (on the iPhone, touch and hold it) and choose **Find More Like
+This…**, or ask the
 music friend (*"find me more like this"*) on the Mac, on your phone, or over Telegram.
 
 Results are things you can act on rather than a list of names: where the source gives a link,
@@ -1942,13 +2188,31 @@ artists, just not the YouTube links.
 
 ## Sharing a song with a friend
 
-Send a song to someone who isn't on your network and has no account on your server. They get a
-link, open it in any browser, and listen. They need no app and no sign-up. You can send a few
-songs as a mixtape, a whole album or playlist, or chapters of a book, the same way.
+Sharing needs a share server of your own. Once it is set up, you can send a song to someone
+outside your network, with no app or account needed to listen. They open your link in a
+browser. Mixtapes, albums, playlists and books use the same server.
 
-The song is encrypted on your device before it's uploaded to Baton's share service, so the
-service holds a copy it cannot play. [How private sharing is](#how-private-sharing-is) has the
-details.
+Until setup, **Share…** explains what it needs and sends nothing. The song is encrypted on
+your device before upload, and its key travels only in the link, so your share server holds
+audio it cannot play. See [How private sharing is](#how-private-sharing-is).
+
+### Running your own share server
+
+The share server is `baton-share`, under `gateway/` in this repository. It runs behind HTTPS
+and stores encrypted uploads, link activity and reactions until each link ends. Follow
+[the self-hosting guide](gateway/README.md#running-your-own-share-server), then enter its
+`https://` address on each device: **Settings → About → Sharing** on the Mac or
+**Settings → Sharing → Share Server** on the iPhone. **Save** it, and use **Test** to check it.
+The address is one of your [shared settings](#shared-settings-between-your-devices), so once one
+device has it the other can pick it up.
+
+Links someone sends you work without a server of your own. They play from the server that
+made them. Song and mixtape links on Baton's listed link hosts or your configured share
+server can open in the app; links on other servers open in their browser player.
+
+If you shared before this setting existed, **Shared Links** still lists those links and lets
+you revoke them on their original server. They stay there until they expire or are revoked.
+Earlier links do not set an upload server for new shares, and clearing the setting keeps it empty.
 
 ### Sharing a song
 
@@ -2110,7 +2374,7 @@ Each visitor can send up to five reactions to a link per day.
 You see reactions in [Shared Links](#shared-links), beside the link they belong to. Baton
 doesn't notify you when one arrives: open Shared Links to look.
 
-A reaction is stored on Baton's share service **as plain text**, not encrypted, whatever the
+A reaction is stored on the link's share server **as plain text**, not encrypted, whatever the
 preview setting says. It's kept together with a visitor code (explained in
 [How private sharing is](#how-private-sharing-is)) until the link ends, and then deleted with it.
 
@@ -2118,8 +2382,8 @@ preview setting says. It's kept together with a visitor code (explained in
 
 **Shared Links** lists every link this device has sent: songs, mixtapes, books, albums and
 playlists. Find it at
-**Settings → About → Shared Links → Show Shared Links…** on the Mac, and **Settings → Shared
-Links** on the iPhone, where the row shows "None" or how many are live.
+**Settings → About → Sharing → Show Shared Links…** on the Mac, and **Settings → Sharing →
+Shared Links** on the iPhone, where the row shows "None" or how many are live.
 
 Each row shows when the link ends, what happened to it, and any reactions:
 
@@ -2131,7 +2395,8 @@ Each row shows when the link ends, what happened to it, and any reactions:
 
 For a live link you can **Copy Link**, **Extend 7 Days** (a link can be extended to at most 30
 days from now), or **Revoke** it, which asks "Revoke this link?" first. Revoking stops it playing
-for everyone and deletes the copy on the service straight away. To your friend, a revoked link
+for everyone immediately and schedules deletion of the server copy. Failed cleanup is retried;
+any operator backups follow that server’s own policy. To your friend, a revoked link
 looks exactly like one that expired. For a link that has ended, **Remove from List** clears it
 away.
 
@@ -2145,7 +2410,7 @@ right to change it. A settings backup doesn't carry that right (see
 ### How private sharing is
 
 **The song itself is private.** It's encrypted on your device before it leaves. The key is the
-part of the link after the `#`, which browsers never send to a server, so Baton's share service
+part of the link after the `#`, which browsers never send to a server, so your share server
 keeps a copy it cannot play. Send the whole link, or it won't open.
 
 **Preview details are readable, if you leave them on.** With **Show song details in link
@@ -2166,17 +2431,25 @@ troubleshooting log is described in the
 **A link plays up to 100 times.** That makes it a way to send a song to friends, not to publish
 one. A link that reaches its limit stops playing but stays on the service until it expires.
 
-**What's left after a link ends.** When a link expires or you revoke it, the service deletes the
-encrypted song, the preview details, the artwork and the reactions. Some things stay longer:
+**What's left after a link ends.** Expiry or revocation stops access and schedules deletion of
+the encrypted audio, preview details, artwork and reactions. Failed cleanup is retried; a
+revoked link does not prove every stored byte is already gone. With the supplied service:
 
 - The counts and the record of opens and plays, with their visitor codes, are kept for up to 400
   days.
-- The service is backed up every night to an encrypted offsite backup. A backup can keep a copy
-  of a link for up to about 30 nights after it ends, and for longer until the clearing-out of old
-  backups is switched on.
+- Backups and request logs depend on the server operator. Ask that operator what is retained;
+  revoking a link does not erase copies in backups.
 
-The details are in the [privacy policy](https://batonmusic.app/privacy.html#sharing). See also
+For earlier links on the developer's service, its own retention is described in the
+[privacy policy](https://batonmusic.app/privacy.html#sharing). See also
 [Privacy and security](#privacy-and-security) for everything else Baton talks to.
+
+**If a link is held for review.** Each share sheet has **Allow private preservation during
+review**, off by default. If the share service disables a link to review it, this lets Baton keep
+the encrypted song and the share details privately for up to 90 days from that point. They still
+count toward your storage, and the link's remaining time pauses until it is restored. Revoking
+the link deletes the server copy, and plays already used stay used. Leave it off for ordinary
+expiry.
 
 ---
 
@@ -2190,6 +2463,10 @@ The details are in the [privacy policy](https://batonmusic.app/privacy.html#shar
   now-playing bar. On the iPhone it's in the full player's row of controls, not in the mini
   player. Casting to Chromecast, Sonos and UPnP/DLNA is [on the roadmap](#whats-next), but AirPlay
   works today.
+- **With the experimental audio engine** on the Mac, the AirPlay picker in the bar becomes an
+  output-device menu that moves Baton's music and spoken summaries (podcasts, downloads and radio
+  follow the system output). An AirPlay speaker appears only once macOS has connected it: use
+  **Connect a Speaker…** in that menu.
 
 ---
 
@@ -2229,7 +2506,7 @@ Each shortcut is also an item in the menu named beside it, so you can look it up
 | Show what's playing now | ⌘0 | Go |
 | Refresh the library from the server | ⌘R | Go |
 | Open the music friend | ⇧⌘F | Go |
-| Hide or show the sidebar | ⌃⌘S | Go |
+| Collapse the sidebar to icons, or expand it | ⌃⌘S | Go |
 | Open Settings | ⌘, | Baton (the app menu) |
 | Open this guide | ⌘? | Help |
 | Quit Baton | ⌘Q | Baton (the app menu) |
@@ -2242,6 +2519,7 @@ Each shortcut is also an item in the menu named beside it, so you can look it up
 | Stop speaking | ⌃⌘. | Playback |
 | Save the last reading as an audio file | ⇧⌘S | File |
 | Import a document as a book | ⇧⌘O | File (while Documents is on) |
+| Add a track from a file or a link | ⇧⌘A | File |
 
 The **Go** menu lists every section the sidebar can show, including the ones with no number of
 their own: Clippings, Books, Podcasts, Radio, Downloads and Folders. That matters if you have
@@ -2249,7 +2527,8 @@ hidden a section from the sidebar, because the menu is then the way back to it.
 
 The **Playback** menu also holds **Shuffle**, **Repeat**, **Speed**, the **Sleep Timer**, **Set
 Alarm…**, **Start Timer…** and **Share Current Track…**. The **Audio** menu holds **Gapless
-Playback**, **Crossfade** and **Loudness**. **Help → What's New in Baton** shows the notes for
+Playback**, **Crossfade** (turning it on sets six seconds; change the length in Settings) and
+**Loudness**. **Help → What's New in Baton** shows the notes for
 each release.
 
 **Get Info** (⌘I, or **Get Info** in a row's right-click menu) opens a sheet on the track itself:
@@ -2263,11 +2542,14 @@ blank field means your library doesn't carry that tag.
 - In the main window, **Space** plays or pauses.
 - In the full-screen player, **Space** plays or pauses and **Escape** leaves. The left and right
   **arrow keys** skip back and forward ten seconds, and **[** and **]** move the side panel
-  through Queue, Lyrics and Related.
+  through Up Next, Lyrics, Transcript (or Read Along) and Related.
 - In song lists (Liked, search results, and the tracks inside an album or playlist), click the
   list once, then use the **up and down arrows** to move through it. **Return** plays the
   highlighted track and **⌘Return** queues it up next. **⌘A** selects everything, and in the
   queue the **Delete** key removes the row you're pointing at.
+- In album, artist and playlist grids, and in the Albums list and Folders, the **arrow keys**
+  move between items and **Return** opens one. **⌘A** selects everything in the Albums, Artists,
+  Playlists, Downloads and Folders browsers too, and **Escape** clears a selection.
 - In an open book, **⌘[** goes back to the Books list.
 
 Baton also follows the system **Reduce Motion** setting (**System Settings → Accessibility →
@@ -2280,10 +2562,10 @@ visible.
 ## Webhook actions
 <!-- baton:audience mac -->
 
-A webhook is a web address that another service listens on. Webhook actions let you send a
-media item to one you choose. They're aimed at
-podcast episodes: for example, you could POST an episode's audio URL to a service that
-transcribes it, or hand it off to a save-for-later tool.
+A webhook is a web address that another service listens on. Webhook actions let you send
+something from your library to one you choose: a podcast episode, a song, an album, an artist or a
+playlist. For example, you could POST an episode's audio URL to a service that transcribes it,
+send an album's name to a wish list, or hand a song to a save-for-later tool.
 
 You set them up in **Settings → Actions**:
 
@@ -2291,17 +2573,34 @@ You set them up in **Settings → Actions**:
 2. Choose the HTTP **method** (POST, GET, PUT, PATCH, or DELETE) and the **URL**.
 3. Add any **headers** you need (for example an `Authorization` header). Header values are kept
    in the Keychain, and a settings export leaves them out.
-4. For methods that send a body (POST, PUT, PATCH), pick a **content type** (JSON, Form, or
-   Text) and write the body.
+4. For methods that send a body (POST, PUT, PATCH), pick a **content type** (JSON, Form, Text,
+   or None) and write the body.
+5. Click **Test** to send one request and see what comes back.
 
-Anywhere you write a URL, header, or body you can drop in **tokens** that Baton fills from
-the episode: `{title}`, `{channelTitle}`, `{enclosureUrl}` (the direct audio URL),
-`{feedUrl}`, `{guid}`, `{pubDate}`, `{durationSec}`, `{episodeImageUrl}`,
-`{channelImageUrl}`, and `{description}`.
+Anywhere you write a URL, header, or body you can drop in **tokens** that Baton fills from the
+item you run the action on. The editor lists them under **Available Tokens**:
 
-Your saved actions then appear in the **⋯** (or right-click) menu on a podcast episode, and
-in the multi-select bar when you've selected several. They **only ever fire when you run
-them**. Nothing here happens on its own.
+- **Podcast episode**: `{title}`, `{channelTitle}`, `{enclosureUrl}` (the direct audio URL),
+  `{feedUrl}`, `{guid}`, `{pubDate}`, `{durationSec}`, `{episodeImageUrl}`, `{channelImageUrl}`
+  and `{description}`.
+- **Song**: `{title}`, `{artist}`, `{album}`, `{id}`, `{genre}`, `{year}`, `{trackNumber}`,
+  `{durationSec}`, `{format}`, `{coverUrl}`, `{streamUrl}` and `{downloadUrl}`.
+- **Album**: `{album}`, `{artist}`, `{id}`, `{genre}`, `{year}` and `{trackCount}`.
+- **Artist**: `{artist}`, `{id}`, `{albumCount}` and `{musicBrainzId}`.
+- **Playlist**: `{playlist}`, `{id}` and `{trackCount}`.
+
+An action written for one kind of item still runs on another: tokens that don't apply are left
+empty.
+
+**`{streamUrl}`, `{downloadUrl}` and `{coverUrl}` carry your server sign-in**, so anything that
+receives one can read your whole library. Baton sends them only if you turn on **Allow
+credentialed URLs** for that action, under **Security**, and leave it off unless you trust the
+endpoint. With it off, those three tokens are left empty.
+
+Your saved actions then appear in the **⋯** (or right-click) menu on podcast episodes, songs,
+albums, artists and playlists, and in the selection bar on Liked, Downloads and podcast episodes
+when you've selected several. They **only ever fire when you run them**. Nothing here happens on
+its own.
 
 ---
 
@@ -2384,6 +2683,8 @@ voice. Baton starts you with this map, which you can edit, add to and preview:
 | `alert` | Kokoro af_nova | Anything urgent that should stand out |
 | `premium` | Chatterbox Emily.wav | A cloned or premium voice for special cases |
 | `es` | Kokoro ef_dora | Spanish |
+| `browser` | Kokoro af_bella | [Read aloud](#reading-whats-on-your-screen) from a web browser, when you use a different voice per app |
+| `terminal` | Kokoro am_fenrir | Read aloud from a terminal, likewise |
 
 An agent that passes no category (or one you haven't mapped) gets the **default** voice. Add
 your own categories for each agent you run, pick the engine and voice, and hit **preview** to
@@ -2622,10 +2923,11 @@ ask. Nothing runs in the background looking for things to read: every reading ha
 you started it, at the moment you started it. That is a deliberate limit rather than a feature
 still to come.
 
-**Readings are not saved unless you ask.** A reading plays once and is gone. It does not appear
-in the **Spoken Summaries** window, which stays a record of what your agents told you. Three things you can ask
-for are the exceptions, all described below: keeping a reading in [Clippings](#clippings),
-saving it as an audio file, and picking up an article you stopped part-way.
+**Readings are not saved, with three exceptions.** A reading plays once and is gone. It does not
+appear in the **Spoken Summaries** window, which stays a record of what your agents told you. The
+exceptions, all described below: keeping a reading in [Clippings](#clippings) and saving it as an
+audio file, when you choose them, and an article you stop part-way, whose cleaned text Baton keeps
+on its own so you can pick it up again.
 
 ### Ways to start a reading
 
@@ -2654,6 +2956,10 @@ which is the largest thing Baton ever asks for. Once it is on, hold **Option** w
 shortcut. Baton captures only when you press it, only the window in front, and the picture is
 never saved.
 
+The Shift and Option versions exist only when your own shortcut doesn't already use that key: a
+shortcut with Shift in it has no "whole pane" variant, and one with Option has no "read the
+window" variant. Pick a shortcut without them if you want all three.
+
 **Several readings queue.** Send Baton more than one thing to read and it reads them in turn
 rather than cancelling what it was doing. The speaking window says how many are still to come.
 To stop the lot, close that window.
@@ -2663,7 +2969,9 @@ reads it, which is the practical answer for a web page. Pulling the *article* ou
 rather than the navigation and the cookie banner, is real work, and an agent driving the
 browser has already done it. It passes Baton the text and Baton reads it. You do not need to
 switch anything on or grant anything, because the text arrives over the connection Baton's
-other tools already use.
+other tools already use. It takes the `text` (up to 200,000 characters), and optionally where it
+came from (`source`, used to choose a [per-app voice](#one-voice-per-category-the-voice-map)), what
+kind of text it is (`kind`), and `gist` to speak a short summary instead of every word.
 
 **The gist instead of the whole thing.** For a long article, **Services → Summarize with
 Baton** speaks a few sentences rather than reading every one. This is the one part of Read
@@ -2884,23 +3192,28 @@ It looks like this:
   "transport": "streamable-http",
   "url": "http://127.0.0.1:8787/mcp",
   "token": "b7f3c0…a1c9",
-  "app": { "bundleId": "io.tonebox.baton", "version": "0.6.x" }
+  "pid": 41237,
+  "app": { "bundleId": "io.tonebox.baton", "version": "0.20.x" },
+  "fastPath": { "unixSocket": "/Users/you/Library/Application Support/Baton/control.sock" }
 }
 ```
 
 You connect a client by pointing it at that **url** over the **Streamable HTTP** transport and
 passing the **token** as a bearer token in the `Authorization` header. Both values come
 straight out of `mcp.json`. The token above is shortened for display, and **app.version** is
-whichever build of Baton is running: yours will show its real values.
+whichever build of Baton is running: yours will show its real values. `pid` is the running
+Baton's process, and `fastPath.unixSocket` is a local socket a few apps use to pause and resume
+your music without going through HTTP.
 
 > [!NOTE]
 > The port is `8787` by default. You can change it in **Settings → Agents → Port**. Baton
 > always starts on that port. Only if something else already has it does Baton take the next
-> free one, writes it
+> free one (stepping over 8765, 8784 and 8789, which other Tonebox apps start on), writes it
 > into `mcp.json`, shows it in the Port field and posts a notification saying which port it
 > moved to. The moved port is remembered, so the next launch starts from it. Always read the
-> current `url` and `token` from the file rather than hard-coding them. The token is
-> regenerated only if you reset it.
+> current `url` and `token` from the file rather than hard-coding them. The token stays the same
+> across launches; Baton makes a new one only if it's deleted from the Keychain. If another copy
+> of Baton is already running and owns `mcp.json`, this one doesn't start a second server.
 
 **Settings → Agents** shows the same endpoint and token, and **Client configuration → Copy
 configuration** copies a ready-made snippet. The menu-bar menu's **Copy MCP Endpoint** copies the
@@ -2967,9 +3280,9 @@ with a note asking the agent to list again for a current one.
 | Tool | What it does | Main inputs |
 |---|---|---|
 | `music_search` | Search your library for songs, albums, and artists | `query`, `limit` |
-| `music_play` | Play the matches for a search right away, replacing the queue | `query`, `limit` |
+| `music_play` | Play the matches for a search right away, replacing the queue | `query`, `limit`, or `song_ids` (exact songs, in order; wins over `query`) |
 | `music_play_next` | Insert matches right after the current track | `query`, `limit` |
-| `music_queue_add` | Add matches to the end of the queue | `query`, `limit` |
+| `music_queue_add` | Add matches to the end of the queue | `query`, `limit`, or `song_ids` |
 | `music_play_playlist` | Play one of your playlists | `name` or `playlist_id` |
 | `music_start_radio` | Start an endless "more like this" from the current track or a search | `query` (optional) |
 | `music_build_mix` | Build a mix to a target length, then queue it or save it as a playlist | `prompt`, `target_minutes`, `seed_artist`, `seed_genre`, `action`, `name` |
@@ -2995,12 +3308,13 @@ play can suggest something from your collection instead of guessing at song titl
 | Tool | What it does | Main inputs |
 |---|---|---|
 | `music_pause` / `music_resume` / `music_stop` | Pause, resume, or stop | none |
-| `music_next` / `music_previous` | Skip forward or back | none |
+| `music_next` / `music_previous` | Skip forward or back. `music_previous` always steps back a track; pass `force: false` to restart the current track instead when it's more than 3 seconds in, like the back button | `force` (`music_previous` only) |
 | `music_seek` | Jump to a position in the current track | `seconds` |
 | `music_set_volume` | Set Baton's own volume, 0 to 100 (not your Mac's) | `percent` |
 | `music_set_repeat` | Set repeat to off, all, or one | `mode` |
 | `music_set_shuffle` | Turn shuffle on or off | `enabled` |
 | `music_sleep_timer` | Pause after some minutes (0 or empty cancels) | `minutes` |
+| `sound_machine` | Start, stop or report the Sound Machine: a sound or saved mix, for some minutes, until a time or until the next alarm | `action`, `sound`, `mix`, `minutes`, `until`, `until_alarm` |
 | `music_set_crossfade` | Set the crossfade length between tracks, in seconds (0 turns it off) | `seconds` |
 
 **Work the queue:**
@@ -3016,10 +3330,10 @@ play can suggest something from your collection instead of guessing at song titl
 | Tool | What it does | Main inputs |
 |---|---|---|
 | `music_like` | Like or unlike a track (the current one if no search is given) | `query`, `unlike` |
-| `music_share` | Make a link a friend outside your network can play in a browser, and return it. Refuses until you've shared a song once yourself. See [Sharing a song with a friend](#sharing-a-song-with-a-friend) | `query`, `note`, `expires_days`, `hide_details` |
+| `music_share` | Make a link a friend outside your network can play in a browser, and return it. Refuses until you've shared a song once yourself. See [Sharing a song with a friend](#sharing-a-song-with-a-friend) | `query`, `note`, `expires_days`, `hide_details`, `recipient` (only to word a message you can copy) |
 | `music_rate` | Set a 1 to 5 star rating (0 clears it) | `rating`, `query` |
-| `music_create_playlist` | Create a playlist, optionally seeded from a search | `name`, `query` |
-| `music_add_to_playlist` | Add search matches to an existing playlist | `query`, `name` or `playlist_id` |
+| `music_create_playlist` | Create a playlist, optionally seeded from a search | `name`, `query` or `song_ids` |
+| `music_add_to_playlist` | Add search matches, or exact songs, to an existing playlist | `query` or `song_ids` (preferred), `name` or `playlist_id` |
 | `music_delete_playlist` | Delete a playlist | `name` or `playlist_id` |
 | `music_list_playlists` | List your playlists | none |
 | `music_get_playlist` | Read one playlist's tracks | `name` or `playlist_id` |
@@ -3029,6 +3343,8 @@ play can suggest something from your collection instead of guessing at song titl
 | Tool | What it does | Main inputs |
 |---|---|---|
 | `music_now_playing` | Report the current track, playback state, and queue position | none |
+| `music_transcript` | Read a stretch of a track's transcript, at most 120 lines at a time. Needs [transcription](#transcripts-and-summaries) set up | `song_id` (the current track if left out), `from_seconds`, `to_seconds` |
+| `music_summarize_track` | Read a track's summary; with `create: true`, make one if there isn't one yet | `song_id`, `create` |
 | `music_recent_events` | What was played recently and how long each was heard before moving on, including skips | none |
 | `music_set_eq` | Turn the equalizer on or off and apply a preset | `enabled`, `preset` |
 
@@ -3037,7 +3353,7 @@ play can suggest something from your collection instead of guessing at song titl
 | Tool | What it does | Main inputs |
 |---|---|---|
 | `import_document` | Make a narrated book in Books from a file on this Mac or a link to one. Made where **Settings → Speech → Make books on** says. Listed while **Settings → Speech → Documents** is on. See [Listening to a document](#listening-to-a-document) | `path` or `url`, optional `voice`, `tone` and `where` |
-| `document_context` | Read the passages of a book in Books that the listener has already heard, never past their place, to answer a question about it. Listed while **Settings → Speech → Documents** is on | `book`, `question` |
+| `document_context` | Read the passages of a book in Books that the listener has already heard, never past their place, to answer a question about it. Listed while **Settings → Speech → Documents** is on | `book`, `question`, `budget` (characters to return, at most 20,000) |
 
 **The rest of the app** (listed on the control server only, not in the in-app chat). The book
 tools (`books_list` and every `book_` tool) are listed only while Documents is on. The tools
@@ -3078,7 +3394,7 @@ song until you revoke it.
 | `download_remove` | Remove downloaded songs from this Mac. Needs `confirm` | `ids`, `confirm` |
 | `shares_list` | The song links and mixtapes you shared, without the links | none |
 | `share_revoke` | Stop a shared link or mixtape playing for everyone. Needs `confirm` | `share_id`, `confirm` |
-| `share_mixtape` | Share 2 to 12 songs as one mixtape link. Needs `confirm` | `song_ids`, `title`, `confirm` |
+| `share_mixtape` | Share 2 to 12 songs, up to 20 minutes, as one mixtape link. Needs `confirm` | `song_ids`, `title`, `note`, `expires_days`, `hide_details`, `confirm` |
 | `handoff_status` | Whether another device left a queue to pick up, and the linked devices | none |
 | `handoff_accept` | Pick up the queue another device left | none |
 | `handoff_save_queue` | Leave this Mac's queue for your other device. Needs `confirm` | `confirm` |
@@ -3185,13 +3501,19 @@ enough on its own: a key with a typo in it is still a key, so Baton waits until 
 one real request succeed before offering you a tab that promises to answer.
 
 It is one friend, not three. The window on the Mac, the tab on the phone, and the chat
-bridges below all run the same conversation, so what it has learned about you in one place
-it knows in the others, and a thumbs-down you give here counts the same as one you give in
-Telegram.
+bridges below share what it remembers about you and what it has learned from your feedback.
+On the Mac, the window and the bridges run in the same app, so a thumbs-down you give here counts
+the same as one you give in Telegram, and the Mac's Friend Log shows them all. Between the Mac
+and the iPhone, memories and lessons travel through your Baton server (see
+[Shared settings between your devices](#shared-settings-between-your-devices)); the iPhone keeps
+its own Friend Log. Each chat keeps its own recent back-and-forth, so a conversation in Telegram
+doesn't continue in the Mac window.
 
-**Plain commands stay plain.** "Pause", "next", "louder" and their like are understood
-directly and answer immediately, without asking a model anything. That keeps the obvious
-things instant and free. The model is for the requests that actually need thinking about.
+**Plain commands stay plain.** In the Mac window and over Telegram or Discord, fixed commands
+such as "pause", "next" and "vol 40" are understood directly and answer immediately, without
+asking a model anything. That keeps the obvious things instant and free. The model is for the
+requests that actually need thinking about. On the iPhone every message goes to the friend's
+model.
 
 **You have to bring the brain.** Baton ships no key and talks to no model provider until you
 set one up: point it at Anthropic, at OpenAI, or at something running on your own machine.
@@ -3225,11 +3547,13 @@ so the friend's brain is set up there too, in the **Natural language** section n
 Then **Go → Music Friend**, or **⇧⌘F**. If the window still says it has nothing to answer
 with, step 2 is the one that was missed: a key with the switch off does nothing.
 
-**Talk to it if you'd rather.** The friend window's composer has a microphone: click it and
-speak, click it again to stop and send what you said. The first time, macOS asks for permission
-to use the microphone and to recognise speech. If you say no, the window tells you so instead of
-appearing to listen and doing nothing. Typing is always there as well: **Return** sends, and
-**⌥Return** starts a new line.
+**Talk to it if you'd rather.** The friend's composer has a microphone, on the Mac and on the
+iPhone: click or tap it and speak, then again to stop and send what you said. The first time,
+you're asked for permission to use the microphone and to recognise speech. If you say no, the
+friend tells you so instead of appearing to listen and doing nothing. Speech is recognised on
+your device when it can be; where it can't, Apple's speech service does it. When you ask by
+voice, the friend reads its answer aloud too. Typing is always there as well: on the Mac,
+**Return** sends, and **⌥Return** starts a new line.
 
 ### Turning it on, on the iPhone
 
@@ -3254,8 +3578,8 @@ not work, however well that thing runs, because Baton asks it for `/v1/agent` an
 Baton server answers there. If you want to use a model on your own machine, that is Model
 provider, or `BATON_LLM_BASE_URL` on the Baton server itself.
 
-The two addresses on this screen also want opposite shapes, which is easy to miss because
-they sit one above the other:
+The two addresses involved also want opposite shapes. The Baton server's is set in **Settings →
+Baton Server** (this screen links to it), and the model provider's is **API base URL** here:
 
 | Field | Address |
 |---|---|
@@ -3354,6 +3678,9 @@ Baton ignoring you, with no error anywhere.
 7. In that channel, send `/link 123456` with the six-digit code from Baton's **Linking**
    section. "Linked.": you're done.
 
+You can also message the bot directly instead of in a channel: a direct message to it works the
+same way, unless you've limited it to channels (below).
+
 To confine the bot to specific channels, fill **Limit to channels** with channel ids
 (comma-separated). Getting an id: Discord **Settings → Advanced → Developer Mode on**, then
 right-click the channel → **Copy Channel ID**. This narrows an already-authorized person.
@@ -3399,13 +3726,18 @@ and `/pause` do the same thing.
 | `playlists` | List your playlists |
 | `playlist Evening` | Play a playlist by name: part of the name is enough |
 | `mix upbeat focus` | Build a mix from a description |
-| `radio` | Endless "more like this" from the current track |
+| `radio <song>` | Endless "more like this", seeded from a song you name |
 | `shuffle on` · `repeat one` | Modes (`repeat` takes `off`, `all`, or `one`) |
 | `sleep 30` | Pause in 30 minutes (`sleep off` cancels) |
 | `forget` | Clear what this chat remembers |
 | `memories` | Everything Baton keeps about you, with your own words |
 | `forget 2` · `forget everything` | Remove one memory, or all of them |
 | `help` | The list, in the chat |
+
+Most have short forms too: `p` for play, `n` and `b` for next and back, `q` or `add` for queue,
+`s` or `find` for search, `v` or `volume` for vol, `fav` or `star` for like, `status` for np,
+and `unpause` for resume. Start a message with `ask`, `hey` or `baton` to send the rest of it
+straight to the friend (with **Understand plain English** on).
 
 Replies come with buttons for the common actions, so skipping a track is a tap rather than a
 typed word.
@@ -3481,7 +3813,7 @@ machine keeps all of it at home.
 
 Under the hood the model is choosing from the same controls an AI agent gets, so a sentence can't
 ask Baton to do anything the buttons can't. Deleting a playlist is deliberately left out of what a
-sentence can reach. Type the command for that.
+chat can reach, typed or in plain English: delete playlists in the app.
 
 ### Letting it look around first
 
@@ -3610,8 +3942,10 @@ difference, as does [The two servers Baton uses](#the-two-servers-baton-uses).
   each browse screen remembers), **Clear filter history**, and the **Experimental audio engine**
   switch that lets the equalizer reach streamed music. Read what that switch costs you in
   [The equalizer](#the-equalizer) before you turn it on.
-- **Reset to Defaults.** Restores the Sound and browse preferences. Your scrobbling accounts and
-  your download folder are kept.
+- **Reset to Defaults.** Restores the Sound and browse preferences, turns **Autoplay**, **Offline
+  mode** and **Show track title in menu bar** off, and folds Advanced away again. **Duck to**, the
+  **Experimental audio engine** and **Remove finished podcast episodes** stay as they are, and so
+  do your scrobbling accounts and your download folder.
 
 ### Equalizer
 <!-- baton:audience mac -->
@@ -3657,7 +3991,10 @@ In order:
 - **Read aloud.** **Keyboard shortcut**, the clipboard fallback, **Unfinished readings** with
   **Forget Them Now**, **Use a different voice per app**, and **Read a window Baton cannot get text
   from**. See [Reading what's on your screen](#reading-whats-on-your-screen).
-- **Reset to Defaults.**
+- **Reset to Defaults.** Puts the voice map, the fallback, how summaries are delivered, the
+  **Agent voices** list, **Transcribe spoken tracks** (back to off), the Whisper model, the
+  Bluetooth head start and how long the speech engine stays ready back to their defaults. Your
+  speech and transcription server addresses are kept.
 
 ### Storage
 <!-- baton:audience mac -->
@@ -3673,7 +4010,8 @@ Mac**), and **Recently Removed** with **Restore** and **Delete Now**. See
 Whether an AI agent can drive Baton, and everything it needs to:
 
 - **Connection.** Whether the control server is running, its endpoint address, the access token,
-  and the fast-path socket, with a button to copy each.
+  and the fast-path socket. The endpoint and the token each have a button to copy them; the
+  socket's path can be selected and copied.
 - **Port.** The port the server starts on (8787 unless you change it, anything from 1024 to
   65535), the address it is listening on right now, and a notice when the two differ because the
   port you asked for was already taken. Changing the port restarts the server on the new one.
@@ -3732,8 +4070,8 @@ Baton's version, its license (MIT), and a link to the website, then these sectio
 - **Startup**: **Launch Baton at login**, so the menu-bar controls are there straight away.
 - **Updates**: the update feed, its status, **Automatically check for updates** (on by default),
   **Check for Updates Now**, and when it last checked. See [Updates](#updates).
-- **Shared Links**: **Show Shared Links…**, the songs, mixtapes and books you have shared, with who
-  listened, and copy, extend or revoke. See [Shared Links](#shared-links).
+- **Sharing**: your share server's HTTPS address, **Test**, and **Show Shared Links…** for links
+  you have already made. Starts **Not set up**. See [Running your own share server](#running-your-own-share-server).
 - **Back up & restore**: **Export…** writes your settings to a file, with or without your
   accounts, and **Import…** reads one back. See
   [Backing up and restoring your settings](#backing-up-and-restoring-your-settings).
@@ -3753,10 +4091,12 @@ with **Done** to close it, and everything is one scrolling list, in this order:
   Mac…**, which offers the two ways to bring a Mac's setup across. In the demo it shows **Connect
   to Navidrome…** instead. See [Getting your Mac's setup onto your
   phone](#getting-your-macs-setup-onto-your-phone).
+- **Baton Server**: address, token and **Test**, shared by books, files, preference sync and the
+  Music Friend's server route. Starts **Not set up**. See [Turning it on](#turning-it-on).
 - **Music Friend**: shows **Ready**, **Not tested** or **Off**. Inside: **Answers come from**, the
   model provider or Baton server the friend runs on, and **Test connection**. The **Friend** tab
-  appears once that test passes. Your Baton server's address and **Baton server token** are set
-  here too, and books use them. See [Turning it on, on the iPhone](#turning-it-on-on-the-iphone).
+  appears once that test passes. The Baton server route uses the fields in **Settings → Baton
+  server**. See [Turning it on, on the iPhone](#turning-it-on-on-the-iphone).
 - **Alarm and Timer**: **Rings with Baton closed**, with **Allow Alarms** or **Turn On in iPhone
   Settings**. See [When Baton is closed on the iPhone](#when-baton-is-closed-on-the-iphone).
 - **Equalizer**: the switch, a line saying where the curve applies right now, **Preset**, **Flat /
@@ -3782,8 +4122,9 @@ with **Done** to close it, and everything is one scrolling list, in this order:
   [The queue, shuffle, repeat, and autoplay](#the-queue-shuffle-repeat-and-autoplay).
 - **Scrobbling**: ListenBrainz, Last.fm, and the **Offline queue** with **Send now**. Your music
   server's own play counts need no setup. See [Scrobbling](#scrobbling).
-- **Shared Links**: the links this phone has sent, who listened, and copy, extend or revoke. See
-  [Shared Links](#shared-links).
+- **Sharing**: **Share Server** for the HTTPS upload address, and **Shared Links** for the links
+  this phone has sent, who listened, and copy, extend or revoke. Starts **Not set up**. See
+  [Running your own share server](#running-your-own-share-server) and [Shared Links](#shared-links).
 - **Help & FAQ** and **What's New**: this guide, and the notes for each release.
 - **Diagnostics**: **Send crash reports**, off by default.
 - **Display**: **Keep the screen awake**, for a phone propped on a dock or a counter. Off by
@@ -3886,10 +4227,8 @@ On the iPhone, updates come from the App Store like any other app.
 
 ## What's next
 
-Recently landed in Baton: the **iPhone app** (see [Baton on iPhone](#baton-on-iphone)), the
-**Podcasts** and **Internet radio** tabs, the **Downloads and offline** manager, the
-**parametric equalizer**, **multiple servers** and account switching, spoken summaries
-(**Speech**), and the agent-built **`music_build_mix`**.
+Each release's changes are in **What's New**: **Help → What's New in Baton** on the Mac, and
+**Settings → What's New** on the iPhone.
 
 Still on the roadmap, called out here so the docs stay honest:
 
@@ -3932,10 +4271,14 @@ on GitHub.
 
 **Only when you use it:**
 
-- **Baton's share service**, when you share a song, a mixtape or a book. The audio is encrypted on
+- **The share server you set up**, when you share a song, mixtape, book, album or playlist. The audio is encrypted on
   your device first. Preview details, reactions and counts are stored as described in
   [How private sharing is](#how-private-sharing-is).
 - **Open Library**, when you choose **Find Cover…** for a book. It gets the title and author.
+- **The address of a [webhook action](#webhook-actions)**, when you run that action. It gets only
+  what you put in the action.
+- **The supporters list**, a small public file on Baton's website, when you open
+  **Settings → About** on the Mac.
 - **Podcast feeds** you subscribe to by address, and **radio stations** you add, which Baton
   reaches directly. For a station with a homepage, Baton also fetches the site's icon.
 

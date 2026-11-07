@@ -375,7 +375,23 @@ final class ReadAloudCoordinator {
     /// genuinely unreachable host must not make every sentence wait out a connection timeout.
     /// Two failures in a row is enough to tell "the box is gone" from "that socket was stale",
     /// and `SpeechService` already retries once inside each attempt.
-    private let failuresBeforeFallback = 2
+    private static let failuresBeforeFallback = 2
+
+    /// What a reading does after a chunk fails to synthesize.
+    enum AfterFailure: Equatable {
+        case stop, systemVoiceForThisChunk, systemVoiceForTheRest
+    }
+
+    /// No server set up is not a failure to count: `SpeechService` sent nothing, and the system
+    /// voice reads the whole thing whatever the fallback switch says, because there is no server
+    /// to fall back from (O3). A real failure keeps its handling: stop with the
+    /// fallback off, else the built-in voice for this chunk, and for the rest once the host has
+    /// failed `failuresBeforeFallback` times running.
+    static func afterFailure(_ error: Error, fallbackEnabled: Bool, consecutiveFailures: Int) -> AfterFailure {
+        if (error as? SpeechService.SynthError)?.isNotSetUp == true { return .systemVoiceForTheRest }
+        guard fallbackEnabled else { return .stop }
+        return consecutiveFailures >= failuresBeforeFallback ? .systemVoiceForTheRest : .systemVoiceForThisChunk
+    }
 
     /// Returns whether the whole reading was spoken. False means it ended early, which today
     /// means the TTS host failed with the fallback off.
@@ -415,14 +431,15 @@ final class ReadAloudCoordinator {
                 // and discard `error` — asserting a cause it had not established, while the
                 // host was answering in 15 ms. The reason lives in the thrown `SynthError`.
                 let reason = (error as? SpeechService.SynthError)?.message ?? error.localizedDescription
-                guard SpeechConfig.fallbackEnabled else {
+                switch Self.afterFailure(error, fallbackEnabled: SpeechConfig.fallbackEnabled,
+                                         consecutiveFailures: consecutiveFailures) {
+                case .stop:
                     readAloudLog.error("synthesis failed and fallback is off. Stopping the reading: \(reason, privacy: .public)")
                     return false
-                }
-                if consecutiveFailures >= failuresBeforeFallback {
+                case .systemVoiceForTheRest:
                     hostIsDown = true
-                    readAloudLog.notice("TTS host failed \(consecutiveFailures) times. The rest of this reading is in the built-in voice: \(reason, privacy: .public)")
-                } else {
+                    readAloudLog.notice("the rest of this reading is in the built-in voice: \(reason, privacy: .public)")
+                case .systemVoiceForThisChunk:
                     readAloudLog.notice("one chunk failed, still trying the host: \(reason, privacy: .public)")
                 }
                 enqueue(.native(chunk), chunk, range)

@@ -134,7 +134,7 @@ final class SharedFeaturesSmokeUITests: XCTestCase {
         let unavailable = element("collection-share-route")
         for _ in 0..<8 where !unavailable.exists { app.swipeUp() }
         XCTAssertTrue(unavailable.waitForExistence(timeout: 10))
-        XCTAssertEqual(unavailable.label, "Couldn't reach Baton's share service. Check your connection and try again.")
+        XCTAssertEqual(unavailable.label, "Couldn't reach your share server. Check your connection and the address in Settings → Sharing → Share Server.")
         capture("mixtape-unreachable")
         app.navigationBars["Share Songs"].buttons["Cancel"].tap()
         XCTAssertEqual(app.state, .runningForeground)

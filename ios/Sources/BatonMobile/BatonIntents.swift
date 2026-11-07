@@ -59,6 +59,22 @@ struct BatonShortcuts: AppShortcutsProvider {
             shortTitle: "Resume",
             systemImageName: "play.fill"
         )
+        // The Sound Machine: the last mix for the last duration, or a sound.
+        AppShortcut(
+            intent: StartSoundMachineIntent(),
+            phrases: [
+                "Start the sound machine in \(.applicationName)",
+                "Play \(\.$sound) in \(.applicationName)",
+            ],
+            shortTitle: "Sound Machine",
+            systemImageName: "waveform.circle"
+        )
+        AppShortcut(
+            intent: StopSoundMachineIntent(),
+            phrases: ["Stop the sound machine in \(.applicationName)"],
+            shortTitle: "Stop Sound Machine",
+            systemImageName: "stop.circle"
+        )
     }
 }
 

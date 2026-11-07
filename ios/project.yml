@@ -56,7 +56,7 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: "Q8822GNL2H"
-    MARKETING_VERSION: "1.5.11"
+    MARKETING_VERSION: "1.5.39"
     CURRENT_PROJECT_VERSION: "1"
     # The 40-char lowercase-hex commit this build came from, baked into the app as the
     # BatonSourceCommit Info.plist key below. Empty here on purpose: an Xcode build or
@@ -68,6 +68,7 @@ settings:
     # non-hex.
     BATON_SOURCE_COMMIT: ""
     BATON_INTERNAL_DIAGNOSTICS: NO
+    BATON_IMPORT_DIAGNOSTICS: NO
     CRASH_REPORTING_DSN: ""
     CRASH_REPORTING_PROVIDER: ""
     CRASH_REPORTING_ENVIRONMENT: ""
@@ -86,7 +87,11 @@ targets:
       path: BatonMobile.entitlements
       properties:
         com.apple.security.application-groups: [group.io.tonebox.baton]
-        com.apple.developer.associated-domains: [applinks:batonmusic.app, applinks:baton.tonebox.io]
+        com.apple.developer.associated-domains: [applinks:batonmusic.app]
+        # Remote notifications for "Chapter 1 is ready". Production only: the
+        # App Store profile carries Push and the Baton key is production only; Debug device builds
+        # keep BatonMobile.Debug.entitlements without it.
+        aps-environment: production
     dependencies:
       - target: BatonWidgets
       - target: BatonShare
@@ -130,6 +135,7 @@ targets:
       # math, artwork-palette extractor), shared verbatim. They used to be compiled out of
       # the *Mac* tree, so nothing about their location said "both apps read this".
       - path: ../Shared/CrashReporting.swift
+      - path: ../Shared/GatingNetworkLog.swift
       - path: ../Shared/ReportingAttemptGate.swift
       - path: ../Shared/Color+Baton.swift
       - path: ../Shared/ArtworkPalette.swift
@@ -139,6 +145,7 @@ targets:
       - path: ../Shared/BackgroundShareUploadEngine.swift
       - path: ../Shared/IncomingShareAudioSession.swift
       - path: ../Shared/SharedWithYouModel.swift
+      - path: ../Shared/PlayerPresentation.swift
       - path: ../Shared/SharedWithYouView.swift
       - path: ../Shared/SharedMixtapeModel.swift
       - path: ../Shared/SharedMixtapeView.swift
@@ -156,6 +163,9 @@ targets:
       # Clock-style Alarm and Timer, the screens and the notification path, one for both apps
       #
       - path: ../Shared/AlarmViews.swift
+      # Add Music, one sheet for both apps (specs/add-music.md).
+      - path: ../Shared/AddMusicSheet.swift
+      - path: ../Shared/SoundMachineViews.swift
       - path: ../Shared/AlarmNotifications.swift
       # The share extension's inbox, read here when the app becomes active.
       - path: Sources/BatonShare/PendingShareInbox.swift
@@ -176,6 +186,21 @@ targets:
           mkdir -p "$SRCROOT/Resources"
           cp "$SRCROOT/../HELP.md" "$SRCROOT/Resources/HELP.md"
           cp "$SRCROOT/../FAQ.md"  "$SRCROOT/Resources/FAQ.md"
+    postBuildScripts:
+      # The Sound Machine's recorded loops, when this checkout has them. They
+      # are licensed for use inside the app only, so the public mirror leaves them out and a
+      # build from it plays the generated sounds alone. A script rather than a folder
+      # reference, which fails the build when the folder is missing.
+      - name: Bundle Sound Machine loops
+        basedOnDependencyAnalysis: false
+        showEnvVars: false
+        script: |
+          set -e
+          src="$SRCROOT/../SoundMachineAssets"
+          [ -d "$src" ] || exit 0
+          dest="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/SoundMachineAssets"
+          mkdir -p "$dest"
+          find "$src" -maxdepth 1 -type f \( -name '*.m4a' -o -name '*.caf' \) -exec cp {} "$dest/" \;
     configFiles:
       Debug: Config/CrashReporting.xcconfig
       Release: Config/CrashReporting.xcconfig
@@ -226,7 +251,9 @@ targets:
         LSApplicationCategoryType: "public.app-category.music"
         # The one background mode a music player needs: keep the audio session
         # alive when the app leaves the foreground.
-        UIBackgroundModes: [audio, fetch]
+        # remote-notification: a book-ready push's content-available wakes Baton to bring chapter 1
+        # down before it is tapped (specs/book-ready-push.md).
+        UIBackgroundModes: [audio, fetch, remote-notification]
         # The books refresh: the phone asks the home server for finished chapters a few
         # times a day while the app is closed, and posts "Chapter 1 is ready" (M5.4).
         BGTaskSchedulerPermittedIdentifiers: [io.tonebox.baton.books.refresh]
@@ -246,6 +273,7 @@ targets:
         CrashReportingProvider: "$(CRASH_REPORTING_PROVIDER)"
         CrashReportingEnvironment: "$(CRASH_REPORTING_ENVIRONMENT)"
         BatonInternalDiagnostics: "$(BATON_INTERNAL_DIAGNOSTICS)"
+        BatonImportDiagnostics: "$(BATON_IMPORT_DIAGNOSTICS)"
         # Same media-only ATS shape as the Mac app: plain-HTTP internet-radio
         # streams may play; cleartext NSURLSession is allowed only to LAN hosts
         # (self-hosted Navidrome/TTS on RFC-1918 addresses).
@@ -268,6 +296,12 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [com.adobe.pdf, org.idpf.epub-container, public.html, public.plain-text, net.daringfireball.markdown]
+          # And audio files, for Add Music (specs/add-music.md).
+          - CFBundleTypeName: Audio
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            # Exactly the formats Add Music takes (LibraryImportContract.Format), not all audio.
+            LSItemContentTypes: [public.mp3, com.apple.m4a-audio, public.aac-audio, org.xiph.flac, org.xiph.ogg-audio, com.microsoft.waveform-audio, public.aiff-audio]
         LSSupportsOpeningDocumentsInPlace: false
         # CarPlay audio-app scene. Dormant until Apple grants the
         # com.apple.developer.carplay-audio entitlement (requested in Phase 0 of
@@ -366,7 +400,9 @@ targets:
             # One share is one book. A predicate replaces the dictionary form (Apple takes one or
             # the other), so the counts are spelled out: at most one document file of the types
             # MobileDocuments.importableTypes lists (PDF, EPUB, HTML, plain text, Markdown), at
-            # most one web address (a file URL is not one), and at least one of the two.
+            # most one web address (a file URL is not one), and at least one of the two. An audio
+            # file of a format Add Music takes counts as a document here: it opens Add Music
+            # (specs/add-music.md). Exact types, so .caf, .m4r or .amr do not offer Baton.
             # BatonShareActivationRuleTests evaluates this string from the built extension.
             NSExtensionActivationRule: >-
               SUBQUERY(extensionItems, $item,
@@ -376,6 +412,13 @@ targets:
               OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.html"
               OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
               OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "net.daringfireball.markdown"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.mp3"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.m4a-audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.aac-audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.flac"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.ogg-audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "com.microsoft.waveform-audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.aiff-audio"
               ).@count <= 1
               AND SUBQUERY($item.attachments, $a,
               ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
@@ -387,6 +430,13 @@ targets:
               OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.html"
               OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text"
               OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "net.daringfireball.markdown"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.mp3"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.m4a-audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.aac-audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.flac"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "org.xiph.ogg-audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "com.microsoft.waveform-audio"
+              OR ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.aiff-audio"
               OR (ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url"
               AND SUBQUERY($a.registeredTypeIdentifiers, $t, $t UTI-CONFORMS-TO "public.file-url").@count == 0)
               ).@count >= 1

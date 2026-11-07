@@ -39,14 +39,12 @@ public struct ShareReceiverClient: Sendable {
     public let base: URL
     private let transport: any ShareReceiverTransport
 
-    public init(base: URL = ShareLink.defaultBase,
+    /// `base` is the server the link came from (`ShareInvitation.origin`), or the user's own
+    /// share server: any HTTPS origin, or a loopback probe service (`ShareServer.isUsableBase`).
+    /// Which links Baton opens at all is decided before this, by `ShareInvitation(url:shareServer:)`.
+    public init(base: URL,
                 transport: any ShareReceiverTransport = BoundedShareReceiverTransport()) throws {
-        guard let p = URLComponents(url: base, resolvingAgainstBaseURL: false),
-              p.user == nil, p.password == nil, p.query == nil, p.fragment == nil,
-              p.path.isEmpty || p.path == "/",
-              (p.scheme == "https" && ShareLink.hosts.contains(p.host?.lowercased() ?? "") && (p.port == nil || p.port == 443))
-                || (p.scheme == "http" && ["127.0.0.1", "::1", "[::1]", "localhost"].contains(p.host ?? ""))
-        else { throw Failure.invalidData }
+        guard ShareServer.isUsableBase(base) else { throw Failure.invalidData }
         self.base = base
         self.transport = transport
     }

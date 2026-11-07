@@ -62,6 +62,18 @@ final class MusicModel {
     /// The Clippings filter's index (M8.9). Kept here so leaving Clippings does not throw away the
     /// folded text. The Mac's list searches a clipping's title, source and words.
     let clippingSearch = ClippingSearch(fields: MusicModel.clippingSearchFields)
+    /// Tracks kept on this Mac only (Add Music, `specs/add-music.md`). Listed under
+    /// Added Music; file URLs the ordinary player plays, outside every server action.
+    let addedMusic = AddedMusicStore()
+
+    /// The flow the Add Music sheet draws: the Baton server Settings configures, and the music
+    /// server for the scan and the search after it.
+    func makeLibraryImportFlow() -> LibraryImportFlow {
+        LibraryImportFlow(
+            store: addedMusic,
+            server: { BearerGateway.configured().map { GatewayLibraryImport(gatewayURL: $0.url, token: $0.token) } },
+            library: { try? NavidromeConfig.makeClient() })
+    }
     static let clippingSearchFields: ClippingSearch.Fields = [.title, .source, .text]
     /// `baton.documents.enabled`, read live: the File menu, Clippings and the book
     /// renderer follow the Settings switch at once instead of at the next launch.
@@ -122,6 +134,12 @@ final class MusicModel {
     /// Clock-style Alarm and Timer that play a chosen item. Started by the app
     /// delegate at launch, never inside the test host.
     let alarms: MacAlarms
+
+    /// A steady sound or mix for a chosen time, apart from the queue. Wired by
+    /// the app delegate at launch, never inside the test host.
+    /// The person's own sounds live in `Baton/Sound Machine` under the support folder
+    /// Nothing there is removed except a sound the person deletes.
+    let soundMachine = SoundMachinePlayer(store: SoundMachineStore(customDirectory: SoundMachineStore.defaultCustomDirectory))
 
     /// Re-synthesize and play a past spoken summary from history, in its original voice. Stops any
     /// current/paused utterance first so it starts *now* rather than queuing behind it — this is a

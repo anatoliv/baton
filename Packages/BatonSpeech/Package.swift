@@ -17,6 +17,9 @@ let package = Package(
         .package(path: "../BatonSubsonicKit"),
     ],
     targets: [
+        // `ObjCException`, which the app's speech player uses, lives in BatonPlaybackKit since
+        // The playback engine needed it too, and that package builds for watchOS,
+        // which this one does not.
         .target(name: "BatonSpeech", dependencies: ["BatonSubsonicModels", "BatonSubsonicKit"]),
         // The package's first test target (S-F23 and S-F24). Its assertions all lived in the
         // macOS app target, so `swift test` here was vacuous and the iPhone gate ran none of

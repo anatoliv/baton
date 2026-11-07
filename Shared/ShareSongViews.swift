@@ -1,3 +1,4 @@
+import BatonPlaybackKit
 import BatonShareKit
 import BatonSubsonicKit
 import BatonSubsonicModels
@@ -38,6 +39,16 @@ struct ShareSongSheet: View {
     }
 
     var body: some View {
+        // Until a share server is set up, Share… explains what it needs and nothing else runs:
+        // no fetch, no seal, no `config`, no App Attest (specs/self-hosted-services-gating.md).
+        if SongSharing.shared.isSetUp {
+            composerBody
+        } else {
+            ShareServerNeededView(title: "Share Song")
+        }
+    }
+
+    private var composerBody: some View {
         NavigationStack {
             Form {
                 Section { preview }
@@ -176,20 +187,20 @@ struct ShareSongSheet: View {
             // The first-share disclosure (plan §1). Shown until a share has been sent, and it is
             // the consent: nothing leaves the device until Create Link is pressed.
             if !disclosureSeen {
-                Text("Sharing uploads an encrypted copy of this song to Baton's share service. It is deleted at expiry unless you allow review preservation above. Baton can't play it: the key is in the link you send.")
+                Text("Sharing uploads an encrypted copy of this song to your share server. It is deleted at expiry unless you allow review preservation above. The server can't play it: the key is in the link you send.")
             }
         }
     }
 
     @ViewBuilder private func doneSection(_ record: ShareLedger.Record) -> some View {
         if let url = URL(string: record.link) {
-            let message = SharePresentation.message(title: record.title, artist: record.artist, note: note, link: url)
+            let message = SharePresentation.message(note: note)
             Section {
                 Text(record.link)
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
                     .lineLimit(2)
-                ShareLink(item: url, subject: Text(record.title), message: Text(message)) {
+                ShareLink(item: url, subject: Text(record.title), message: message.map { Text($0) }) {
                     Label("Send…", systemImage: "square.and.arrow.up")
                 }
                 .accessibilityIdentifier("share-send-link")
@@ -200,7 +211,7 @@ struct ShareSongSheet: View {
                     Label(copied ? "Copied" : "Copy Link", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
             } footer: {
-                Text("\(SharePresentation.expiry(record.expiresAt)). Find it again, see who listened, or revoke it in Settings → Shared Links.")
+                Text("\(SharePresentation.expiry(record.expiresAt)). Find it again, see who listened, or revoke it in \(SharedLinksLocation.path).")
             }
         }
     }
@@ -539,5 +550,170 @@ private struct SharedContactView: View {
                 try await action(ShareContactClient(base: sharing.base, secret: sharing.secret))
             } catch { self.error = "Private contact is unavailable. Check the code or try again later." }
         }
+    }
+}
+
+// MARK: - The share server (specs/self-hosted-services-gating.md, section 4)
+
+/// Settings, Sharing: the share server's address, a Test, and what the last test found.
+/// One set of fields for both apps; the Mac shows them in About, the iPhone in Settings.
+struct ShareServerFields: View {
+    @AppStorage(SongSharing.serverKey, store: BatonStorage.defaults) private var stored = ""
+    @State private var draft = ""
+    @State private var status: Status = .idle
+    @State private var loaded = false
+
+    enum Status: Equatable { case idle, testing, ready, paused, unreachable, invalid }
+
+    var body: some View {
+        TextField("Share server", text: $draft, prompt: Text("https://share.example.com"))
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            .keyboardType(.URL)
+            #endif
+            .autocorrectionDisabled()
+            .onSubmit(save)
+            .accessibilityIdentifier("share-server-address")
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                draft = stored
+            }
+        HStack {
+            Button("Save", action: save)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines) == stored)
+                .accessibilityIdentifier("share-server-save")
+            Button("Test") { Task { await test() } }
+                .disabled(status == .testing || ShareServer.address(draft) == nil)
+                .accessibilityIdentifier("share-server-test")
+        }
+        #if os(iOS)
+        .buttonStyle(.borderless)
+        #endif
+        if let line = statusLine {
+            Text(line.text)
+                .font(.callout)
+                .foregroundStyle(line.warning ? Color.warningTint : .secondary)
+                .accessibilityIdentifier("share-server-status")
+        }
+    }
+
+    /// The status follows a request that just happened (rule 5 in section 3): nothing claims a
+    /// server works before Test has asked it.
+    private var statusLine: (text: String, warning: Bool)? {
+        switch status {
+        case .idle:
+            return stored.isEmpty
+                ? ("Not set up. Share… explains what it needs and sends nothing.", false) : nil
+        case .testing: return ("Testing…", false)
+        case .ready: return ("Ready. This server accepts shares.", false)
+        case .paused: return ("This server answered, but sharing is paused on it.", true)
+        case .unreachable: return ("Couldn't reach a share server at that address.", true)
+        case .invalid: return ("Enter the address of your share server, starting with https://.", true)
+        }
+    }
+
+    private func save() {
+        guard SongSharing.setServer(draft) else { status = .invalid; return }
+        draft = stored
+        status = .idle
+    }
+
+    /// Asks the server for its public sharing settings, which needs no install secret.
+    private func test() async {
+        guard let address = ShareServer.address(draft) else { status = .invalid; return }
+        status = .testing
+        do {
+            let config = try await ShareClient(base: address, secret: "").config()
+            status = config.enabled ? .ready : .paused
+        } catch {
+            status = .unreachable
+        }
+    }
+}
+
+/// The iPhone's Settings, Sharing screen, also where Set Up Sharing… goes on the iPhone.
+struct ShareServerSettingsView: View {
+    var body: some View {
+        Form {
+            Section {
+                ShareServerFields()
+            } footer: {
+                Text(ShareServerCopy.footer)
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Share Server")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+}
+
+enum ShareServerCopy {
+    /// The Help section the share server's rows and the sheet below link to.
+    static let helpTopic = "sharing-a-song-with-a-friend-running-your-own-share-server"
+    static let footer = "Sharing needs a share server of your own. It keeps encrypted copies your friends play in a browser, and only your devices send to it. Links others send you play without one."
+}
+
+/// What Share… shows in every song, album, playlist, mixtape and book menu until a share server
+/// is set up. Nothing has been fetched, sealed or sent, and the install secret does not exist yet.
+struct ShareServerNeededView: View {
+    let title: String
+
+    @Environment(\.dismiss) private var dismiss
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #else
+    @State private var showsHelp = false
+    #endif
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Label("Sharing needs a share server of your own", systemImage: "server.rack")
+                        .font(.headline)
+                    Text("A share server keeps the encrypted songs your friends play in their browser. Baton doesn't run one for you. Set up your own once, and Share… works from every menu. Nothing has been sent.")
+                        .foregroundStyle(.secondary)
+                }
+                Section {
+                    #if os(macOS)
+                    Button("Set Up Sharing…") {
+                        openBatonSettings(.about, using: openWindow)
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("share-setup")
+                    Button("Learn More") {
+                        HelpGuide.requestTopic(ShareServerCopy.helpTopic)
+                        openWindow(id: BatonHelpView.windowID)
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("share-learn-more")
+                    #else
+                    NavigationLink("Set Up Sharing…") { ShareServerSettingsView() }
+                        .accessibilityIdentifier("share-setup")
+                    Button("Learn More") {
+                        HelpGuide.requestTopic(ShareServerCopy.helpTopic)
+                        showsHelp = true
+                    }
+                    .accessibilityIdentifier("share-learn-more")
+                    #endif
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showsHelp) { HelpView() }
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, idealWidth: 460, minHeight: 280)
+        #endif
+        .accessibilityIdentifier("share-server-needed")
     }
 }

@@ -28,6 +28,8 @@ public struct RemoteChoicePrompt: Equatable, Sendable {
     var options: [RemoteChoice]
     /// Index of the option to take if nobody answers. Always valid.
     var recommended: Int
+    /// Recovery offers built from library evidence wait for an actual answer.
+    var requiresExplicitSelection = false
 
     var recommendedChoice: RemoteChoice { options[recommended] }
 
@@ -103,10 +105,11 @@ public struct RemoteChoicePrompt: Equatable, Sendable {
         "music_start_radio": "radio", "music_search": "search",
     ]
 
-    init(question: String, options: [RemoteChoice], recommended: Int = 0) {
+    init(question: String, options: [RemoteChoice], recommended: Int = 0, requiresExplicitSelection: Bool = false) {
         self.question = question
         self.options = options
         self.recommended = options.indices.contains(recommended) ? recommended : 0
+        self.requiresExplicitSelection = requiresExplicitSelection
     }
 
     // MARK: Rendering
@@ -114,11 +117,13 @@ public struct RemoteChoicePrompt: Equatable, Sendable {
     /// The message body. The options are numbered here even though buttons
     /// exist, because buttons don't survive a forwarded message, a screen
     /// reader, or a client that renders them badly — and "2" must always work.
-    public func rendered() -> String {
+    public func rendered(includeCommands: Bool = false) -> String {
         var lines = [question]
         for (index, option) in options.enumerated() {
-            let marker = "*\(index + 1).* \(option.label)"
-            lines.append(option.detail.isEmpty ? marker : "\(marker) — \(option.detail)")
+            let marker = includeCommands ? option.label : "*\(index + 1).* \(option.label)"
+            var line = option.detail.isEmpty ? marker : "\(marker): \(option.detail)"
+            if includeCommands { line += ": reply “\(option.command)”" }
+            lines.append(line)
         }
         return lines.joined(separator: "\n")
     }

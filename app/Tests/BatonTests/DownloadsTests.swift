@@ -7,6 +7,9 @@ import XCTest
 @MainActor
 final class DownloadsTests: XCTestCase {
     private var tempDir: URL!
+    /// The store's settings suite. In this app-hosted target `.standard` is the owner's real
+    /// `io.tonebox.baton` domain, where a test folder would replace their download folder.
+    private let defaults = ThrowawayDefaults.make("downloads")
 
     override func setUp() {
         super.setUp()
@@ -16,8 +19,6 @@ final class DownloadsTests: XCTestCase {
     }
 
     override func tearDown() {
-        // Don't leave the temp folder persisted in UserDefaults for other tests / the app.
-        UserDefaults.standard.removeObject(forKey: MusicDownloadStore.folderKey)
         if let tempDir { try? FileManager.default.removeItem(at: tempDir) }
         super.tearDown()
     }
@@ -37,7 +38,7 @@ final class DownloadsTests: XCTestCase {
         write(manifest, to: MusicDownloadStore.manifestName)
         if !meta.isEmpty { writeJSON(meta, to: MusicDownloadStore.metaName) }
 
-        let store = MusicDownloadStore()
+        let store = MusicDownloadStore(defaults: defaults)
         store.setDownloadFolder(tempDir)
         return store
     }

@@ -25,7 +25,7 @@ enum MobileDocuments {
 
     /// Settings → Documents → Where books are made: read-only, because the phone
     /// has no voice engine to choose. The Mac's Voice engine for books setting is the Mac's.
-    static let whereBooksAreMade = "Your Baton server makes every book from this iPhone, with its own voice server: the Kokoro or Chatterbox address set in the Baton server's own setup. The phone has no voices of its own. It needs the Baton server's address and token under Music Friend, and the Baton server's voice server answering. When the Baton server cannot make a book, Send to my Mac lets Baton on your Mac make it instead."
+    static let whereBooksAreMade = "Your Baton server makes every book from this iPhone, with its own voice server: the Kokoro or Chatterbox address set in the Baton server's own setup. The phone has no voices of its own. It needs the Baton server's address and token under Settings → Baton Server, and the Baton server's voice server answering. When the Baton server cannot make a book, Send to my Mac lets Baton on your Mac make it instead."
     static func isEnabled(in defaults: UserDefaults = BatonStorage.defaults) -> Bool {
         // `bool(forKey:)` reads a missing key as false; only a stored `false` turns documents off.
         defaults.object(forKey: enabledKey) as? Bool ?? true
@@ -33,7 +33,7 @@ enum MobileDocuments {
 
     /// What Files can hand over: PDF, EPUB, web pages saved as HTML, plain text and Markdown.
     static var importableTypes: [UTType] {
-        [.pdf, .epub, .html, .plainText] + ["md", "markdown"].compactMap { UTType(filenameExtension: $0) }
+        [.pdf, .epub, .html, .plainText] + ["md", "markdown"].compactMap { UTType(filenameExtension: $0, conformingTo: .plainText) }
     }
 
     static func canImport(_ url: URL) -> Bool {
@@ -80,12 +80,40 @@ enum MobileDocuments {
     /// The oldest document left by the Baton share extension, taken out of the App Group inbox
     /// so it is offered exactly once. A file comes back as the app's own copy under
     /// the temporary `imports` folder, like `stage(_:)`; a link as the page's address.
-    static func claimSharedImport(from inbox: PendingShareInbox? = .shared) -> URL? {
-        guard let inbox else { return nil }
+    ///
+    /// `kinds` leaves the rest where it is (see `inboxClaim`).
+    static func claimSharedImport(from inbox: PendingShareInbox? = .shared, kinds: InboxClaim = .everything) -> URL? {
+        guard let inbox else { ImportLifecycleTrace.record(.inboxUnavailable); return nil }
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent("imports", isDirectory: true)
-        guard let claimed = inbox.claimOldest(into: staging) else { return nil }
+        let accepting: (PendingShareInbox.Marker) -> Bool = { marker in
+            let audio = marker.kind == .file && PendingShareInbox.isAudioName(marker.originalName)
+            switch kinds {
+            case .everything: return true
+            case .audio: return audio
+            case .documents: return !audio
+            }
+        }
+        guard let claimed = inbox.claimOldest(into: staging, accepting: accepting) else { ImportLifecycleTrace.record(.inboxEmpty); return nil }
+        ImportLifecycleTrace.record(.inboxClaimed)
         documentsLog.info("opened a shared \(claimed.marker.kind.rawValue, privacy: .public) from the share extension")
         return claimed.url
+    }
+
+    /// Which shares the inbox may hand over now (Add Music).
+    enum InboxClaim: Equatable { case everything, audio, documents }
+
+    /// Audio opens Add Music whether or not documents are on; a document waits for the switch.
+    /// Whatever already waits for its screen is never overwritten, and never blocks the other
+    /// kind: a waiting Add Music leaves documents claimable and the other way round. Nil: nothing.
+    static func inboxClaim(documentsOn: Bool, documentPending: Bool, addMusicPending: Bool) -> InboxClaim? {
+        let documents = documentsOn && !documentPending
+        let audio = !addMusicPending
+        switch (documents, audio) {
+        case (true, true): return .everything
+        case (true, false): return .documents
+        case (false, true): return .audio
+        case (false, false): return nil
+        }
     }
 
     /// Read a file into a structured document, off the main thread. The spell checker breaks
@@ -151,7 +179,8 @@ enum MobileDocuments {
         }
     }
 
-    /// Asked once, when the first book is sent: a book is made while the phone is in a pocket,
+    /// Asked once, after a book has been sent and the Baton server has accepted this phone's
+    /// push token (`BookPushRegistration`, O2): a book is made while the phone is in a pocket,
     /// and the notification is how its owner learns chapter 1 is there.
     static func requestNotificationPermission() async {
         let center = UNUserNotificationCenter.current()
@@ -164,15 +193,34 @@ enum MobileDocuments {
     /// already remembers the announcement, so every path that collects (the import screen's and
     /// Clippings' watch, an activation, the background refresh) says "Chapter 1 is ready" at most
     /// once per book. Never with the app in front: the row in Clippings says it there, and the
-    /// book counts as told. Chapter 1 that came down while Baton stayed alive in the background,
-    /// playing music, used to arrive silently through the watch and was never announced.
+    /// book counts as told. Never twice when the Baton server's push said it first
+    /// (specs/book-ready-push.md): `alreadyPushed` and the delivered-notification check in `post`.
+    /// Chapter 1 that came down while Baton stayed alive in the background, playing music, used
+    /// to arrive silently through the watch and was never announced.
     static func chapterReadyAnnouncer(
         isInForeground: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .active },
-        post: @escaping @MainActor (HomeServerBooks.Record) -> Void = { notifyChapterReady($0, chapterIndex: 0) }
+        alreadyPushed: @escaping @MainActor (HomeServerBooks.Record) -> Bool = {
+            BookPushRegistration.shared.wasPushed(jobID: $0.jobID)
+        },
+        post: @escaping @MainActor (HomeServerBooks.Record) -> Void = { record in
+            // A push shown while Baton was not woken for it is still in Notification Centre.
+            Task { @MainActor in
+                guard await !BookPushRegistration.shared.isShown(jobID: record.jobID) else {
+                    documentsLog.info("book \(record.jobID.prefix(12), privacy: .public): chapter 1 already announced by its push")
+                    return
+                }
+                notifyChapterReady(record, chapterIndex: 0)
+            }
+        }
     ) -> @MainActor (HomeServerBooks.Record) -> Void {
         { record in
             guard !isInForeground() else {
                 documentsLog.info("book \(record.jobID.prefix(12), privacy: .public): chapter 1 came down with Baton in front, no notification")
+                return
+            }
+            // The Baton server's push said it already (specs/book-ready-push.md): once per book.
+            guard !alreadyPushed(record) else {
+                documentsLog.info("book \(record.jobID.prefix(12), privacy: .public): chapter 1 already announced by its push")
                 return
             }
             documentsLog.notice("book \(record.jobID.prefix(12), privacy: .public): chapter 1 is ready, announced")
@@ -181,11 +229,22 @@ enum MobileDocuments {
     }
 
     static func notifyChapterReady(_ record: HomeServerBooks.Record, chapterIndex: Int) {
+        UNUserNotificationCenter.current().add(chapterReadyRequest(record, chapterIndex: chapterIndex,
+                                                                   deviceID: BookPushRegistration.shared.deviceID))
+    }
+
+    /// Chapter 1's request carries the Baton server's alert identifier: its `apns-collapse-id`,
+    /// `book-<ref>`, which iOS gives the push it shows. Whichever arrives second replaces the
+    /// other, so Baton alive in the background with the push on the way shows one banner, not
+    /// two (specs/book-ready-push.md, decision 3).
+    static func chapterReadyRequest(_ record: HomeServerBooks.Record, chapterIndex: Int, deviceID: String) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = chapterIndex == 0 ? "Chapter 1 is ready" : "Chapter \(chapterIndex + 1) is ready"
         content.body = record.title
         content.sound = .default
-        let request = UNNotificationRequest(identifier: "book-\(record.jobID)-\(chapterIndex)", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        let identifier = chapterIndex == 0
+            ? "book-" + BookPushRegistration.reference(deviceID: deviceID, jobID: record.jobID)
+            : "book-\(record.jobID)-\(chapterIndex)"
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
     }
 }

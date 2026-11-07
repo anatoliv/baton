@@ -54,6 +54,11 @@ public enum NavidromeKeychain {
     /// Consulted only while `inMemoryStore` is active — never in production.
     public nonisolated(unsafe) static var refusedAccounts: Set<String> = []
 
+    /// Where the legacy plaintext copies live: `BatonStorage.defaults` in the app. A seam so a
+    /// test can plant and check one in a throwaway suite, because in the app-hosted Mac tests
+    /// that default is the owner's real `io.tonebox.baton` domain (2026-10-22).
+    public nonisolated(unsafe) static var legacyDefaults: UserDefaults = BatonStorage.defaults
+
     /// Why a secret is not in hand. A caller holding only `String?` cannot tell `missing`
     /// from `unreadable`, and the two want opposite things from the user: one asks them to
     /// type a password, the other tells them typing it again will not help because the
@@ -111,7 +116,7 @@ public enum NavidromeKeychain {
         case .missing:
             // A legacy plaintext value still counts as present: `secret(account:)` would
             // migrate and return it, so reporting `missing` here would contradict it.
-            if let legacy = BatonStorage.defaults.string(forKey: account), !legacy.isEmpty {
+            if let legacy = legacyDefaults.string(forKey: account), !legacy.isEmpty {
                 return .present
             }
             return .missing
@@ -152,7 +157,7 @@ public enum NavidromeKeychain {
         if case .value(let data) = raw, let value = String(data: data, encoding: .utf8), !value.isEmpty {
             return value
         }
-        let ud = BatonStorage.defaults
+        let ud = legacyDefaults
         guard let legacy = ud.string(forKey: account), !legacy.isEmpty else { return nil }
 
         // Migrate-on-read, but only when the Keychain is actually answering. Attempting it
@@ -200,7 +205,7 @@ public enum NavidromeKeychain {
         // This is the same bug an internal task fixed on the read path: on a device still holding a
         // legacy value, a write refused under errSecInteractionNotAllowed used to remove the
         // only surviving copy of the credential. The type's own header promises otherwise.
-        if stored { BatonStorage.defaults.removeObject(forKey: account) }
+        if stored { legacyDefaults.removeObject(forKey: account) }
         return stored
     }
 

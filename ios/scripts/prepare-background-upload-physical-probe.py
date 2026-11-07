@@ -12,7 +12,7 @@ import stat
 HOST = 'BatonBackgroundUploadPhysicalHost'
 SCHEME = 'BatonBackgroundUploadPhysical'
 TESTS = 'BatonBackgroundUploadFixtureTests'
-ORIGIN = 'https://dev.batonmusic.app'
+ORIGIN = 'https://dev.batonmusic.app:8443'
 
 
 def prepare(template, destination, suite, origin=ORIGIN):

@@ -23,6 +23,7 @@ public struct SharePage: Sendable {
 
     static let assetTypes = [
         "player.css": "text/css; charset=utf-8",
+        "receiver.css": "text/css; charset=utf-8",
         "player.mjs": "text/javascript; charset=utf-8",
         "share-crypto.mjs": "text/javascript; charset=utf-8",
         "icon.svg": "image/svg+xml",
@@ -243,7 +244,7 @@ struct MixtapePage: Sendable {
     let template: String
     let assets: [String: (type: String, body: Data)]
     let version: String
-    static let types = ["mixtape.css": "text/css; charset=utf-8", "mixtape.mjs": "text/javascript; charset=utf-8",
+    static let types = ["receiver.css": "text/css; charset=utf-8", "mixtape.css": "text/css; charset=utf-8", "mixtape.mjs": "text/javascript; charset=utf-8",
                         "mixtape-manifest.mjs": "text/javascript; charset=utf-8", "share-mixtape-crypto.mjs": "text/javascript; charset=utf-8",
                         "share-crypto.mjs": "text/javascript; charset=utf-8", "icon.svg": "image/svg+xml"]
     init(config: ShareConfiguration) throws {

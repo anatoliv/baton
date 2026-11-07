@@ -264,9 +264,10 @@ final class ClippingsWithoutAServerTests: XCTestCase {
                        "a brand-new install with nothing still gets the single connect screen")
     }
 
-    func testOnlyClippingsAndBooksWorkWithoutAServer() {
+    func testOnlyClippingsBooksAndAddedMusicWorkWithoutAServer() {
         for tab in MusicView.MusicTab.allCases {
-            XCTAssertEqual(MusicView.worksWithoutServer(tab), tab == .clippings || tab == .books, "\(tab)")
+            XCTAssertEqual(MusicView.worksWithoutServer(tab), tab == .clippings || tab == .books || tab == .addedMusic,
+                           "\(tab)")
         }
     }
 

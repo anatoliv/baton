@@ -15,6 +15,8 @@ final class MobileModel {
     let music: StreamingPlaybackController
     /// Clock-style Alarm and Timer that play a chosen item.
     let alarms: MobileAlarms
+    /// A steady sound or mix for a chosen time, apart from the queue.
+    let soundMachine: SoundMachinePlayer
     let musicLibrary: MusicLibraryStore
     let pins: PinStore
     let scrobbles: ScrobbleService
@@ -66,6 +68,15 @@ final class MobileModel {
     /// folded text. The iPhone's list searches a clipping's title, its book's title, its source
     /// and its words.
     let clippingSearch = ClippingSearch(fields: MobileModel.clippingSearchFields)
+    /// Tracks kept on this iPhone only (Add Music, `specs/add-music.md`): file URLs the ordinary
+    /// player plays, outside every server action. Listed under Library → On This iPhone.
+    let addedMusic = AddedMusicStore()
+    /// The Add Music sheet, when it is up: from Library's +, or a file opened in Baton from Files
+    /// or the share sheet. Presented by `RootTabView`.
+    var addMusicRequest: AddMusicRequest?
+    /// Files opened in Baton while Add Music was already up, each to have its turn after it
+    /// (`AddMusicRequest.offer`).
+    var waitingAddMusicFiles: [URL] = []
     static let clippingSearchFields: ClippingSearch.Fields = [.title, .documentTitle, .source, .text]
 
     let radio = InternetRadioStore()
@@ -87,6 +98,9 @@ final class MobileModel {
         let books = HomeServerBooks(directory: BatonStorage.supportSubdirectory("Books"), clippings: clippings,
                                     gateway: { [weak self] in self?.gatewayBookClient() }, log: documentsLog)
         books.firstChapterArrived = MobileDocuments.chapterReadyAnnouncer()
+        // A book's first send names this install, so the Baton server can push "Chapter 1 is
+        // ready" to it (specs/book-ready-push.md).
+        books.notifyDevice = { BookPushRegistration.shared.deviceID }
         covers.attach(to: books, clippings: clippings)
         return books
     }()
@@ -107,6 +121,8 @@ final class MobileModel {
         didSet {
             if pendingDocumentImport != oldValue { importGeneration += 1 }
             if pendingDocumentImport == nil { PendingImportStore.shared.clear() }
+            ImportLifecycleTrace.record(pendingDocumentImport == nil ? .pendingCleared : .pendingChanged,
+                                        generation: importGeneration)
         }
     }
 
@@ -120,19 +136,68 @@ final class MobileModel {
     /// screen, and calls the screen's close when it returns. That late call used to clear
     /// whatever was pending by then, closing the next document's import screen under the person.
     func endImport(generation: Int) {
-        guard generation == importGeneration else { return }
+        guard generation == importGeneration else {
+            ImportLifecycleTrace.record(.completionIgnored, generation: generation)
+            return
+        }
+        ImportLifecycleTrace.record(.completionAccepted, generation: generation)
         pendingDocumentImport = nil
+    }
+
+    /// The import screen's Make Audiobook, for a tapped book push: which
+    /// screen pressed it, for which job, and whether the Baton server has answered.
+    @ObservationIgnored private var importSend: (generation: Int, jobID: String, answered: Bool)?
+
+    /// Make Audiobook was pressed on the import screen of `generation`, sending job `jobID`.
+    func importSending(generation: Int, jobID: String) {
+        guard generation == importGeneration else { return }
+        importSend = (generation, jobID, false)
+    }
+
+    /// The Baton server has the import screen's book. Its document is no longer kept for a
+    /// relaunch: the book is made, so offering the document again would only ask for it twice.
+    func importSent(generation: Int) {
+        guard generation == importGeneration, importSend?.generation == generation else { return }
+        importSend?.answered = true
+        PendingImportStore.shared.clear()
+    }
+
+    /// The import screen as a tapped book push sees it.
+    var importScreenForPush: BookPushTap.ImportScreen {
+        guard pendingDocumentImport != nil else { return .none }
+        guard let send = importSend, send.generation == importGeneration else { return .unsent }
+        return .sent(jobID: send.jobID, answered: send.answered)
+    }
+
+    /// Asks the Library tab to show Books, and the book when it is known.
+    /// `RootTabView` switches to the tab and `LibraryView` opens the screens, then clears it.
+    var booksReveal: BooksReveal?
+
+    struct BooksReveal: Equatable {
+        var documentID: String?
+        var id = UUID()
+    }
+
+    /// A tapped "Chapter 1 is ready" (`BookPushTap`).
+    func openBookPush(reference: String) {
+        guard documentsSwitch.isOn else { return }
+        let tap = BookPushTap.decide(reference: reference, deviceID: BookPushRegistration.shared.deviceID,
+                                     books: books.records.map { (jobID: $0.jobID, documentID: $0.documentID) },
+                                     shelf: Set(shelfBooks.map(\.documentID)), importScreen: importScreenForPush)
+        if tap.closesImport { pendingDocumentImport = nil }
+        booksReveal = BooksReveal(documentID: tap.documentID)
     }
 
     /// Offer a document from outside the app (the share sheet, Files, a picked file, a pasted
     /// link) to the import screen, kept on disk so a force-quit before the screen closes does
     /// not lose it: a shared file has already left the share inbox by now.
     func offerImport(_ url: URL) {
+        ImportLifecycleTrace.record(.offered, generation: importGeneration)
         // A Baton share link is not a page to read, and its fragment is the song's key: kept as
         // one it was written to disk, named a document after itself and sent to the gateway by
         // Send to my Mac. Any other page is kept without its fragment.
         if !url.isFileURL {
-            guard !PendingShareInbox.isBatonShareLink(url) else {
+            guard !PendingShareInbox.isBatonShareLink(url, shareServer: SongSharing.configuredServer()) else {
                 linkFailure = Self.shareLinkIsNotADocument
                 return
             }
@@ -343,11 +408,18 @@ final class MobileModel {
         #if DEBUG
         if ProcessInfo.processInfo.environment[Self.resetArgument] != nil {
             SessionPurge.wipeStores()
+            // Device-local, so sign-out keeps it, but a UI test starts from the first default
+            // (Pink noise, an hour), not from the last test's sounds.
+            BatonStorage.defaults.removeObject(forKey: SoundMachineStore.storageKey)
+            // And without the last test's own sounds.
+            BatonStorage.defaults.removeObject(forKey: SoundMachineStore.customStorageKey)
+            try? FileManager.default.removeItem(at: SoundMachineStore.defaultCustomDirectory)
         }
         #endif
         let controller = StreamingPlaybackController()
         music = controller
         alarms = MobileAlarms(player: controller)
+        soundMachine = SoundMachinePlayer(store: SoundMachineStore(customDirectory: SoundMachineStore.defaultCustomDirectory))
         musicLibrary = MusicLibraryStore()
         pins = PinStore()
         history = MusicPlayHistory()
@@ -405,6 +477,7 @@ final class MobileModel {
         // DEBUG reset above, which forgets it, and before a UI test's own document below.
         if MobileDocuments.isEnabled(), let kept = PendingImportStore.shared.restore() {
             pendingDocumentImport = kept
+            ImportLifecycleTrace.record(.restored, generation: importGeneration)
         } else if !MobileDocuments.isEnabled() {
             // Documents off: not offered, but still not kept past its age.
             PendingImportStore.shared.dropIfExpired()
@@ -996,6 +1069,56 @@ final class MobileModel {
         music.reloadCurrentTrackForDeckChange()
     }
 
+    /// The Sound Machine's wiring: its engine made on the first start, the
+    /// session made active first, and the alarms it gives way to. Called once the model is whole.
+    func startSoundMachine() {
+        let machine = soundMachine
+        machine.bundledSounds = SoundMachineEngine.availableSounds(in: SoundMachineEngine.bundledAssets)
+        machine.makeOutput = { [weak machine] in
+            let engine = try SoundMachineEngine()
+            engine.onRestart = { machine?.outputDidRestart() }
+            return engine
+        }
+        machine.willStart = { [weak self] in self?.audioSession.activateForSoundMachine() }
+        machine.importer.willPreview = { [weak self] in self?.audioSession.activateForSoundMachine() }
+        let store = alarms.store
+        machine.nextAlarm = { [weak store] now in
+            guard let store else { return nil }
+            let calendar = store.calendar()
+            return store.alarms.compactMap { $0.nextFire(after: now, calendar: calendar) }.min()
+        }
+        machine.nextAlarmOrTimer = { [weak store] now in store?.nextDue(after: now) }
+        audioSession.soundMachine = machine
+        // The Lock Screen shows it while the queue is quiet, and Control Center's switch
+        // follows it.
+        machine.didChange = { [weak self, weak machine] in
+            guard let self, let machine else { return }
+            music.nowPlayingStandIn = machine.isPlaying
+                ? .init(title: machine.title, subtitle: "Sound Machine", startedAt: machine.startedAt ?? Date(),
+                        endsAt: machine.endsAt, stop: { [weak machine] in machine?.stop() })
+                : nil
+            SoundMachineControlState.publish(isPlaying: machine.isPlaying)
+        }
+        SoundMachineControlState.publish(isPlaying: false)
+    }
+
+    /// Siri, Shortcuts and Control Center: a sound (by its raw value) or the remembered mix, for
+    /// `minutes` or the remembered duration. Returns what to say.
+    func startSoundMachine(sound raw: String?, minutes: Int?) -> String {
+        let machine = soundMachine
+        let rule = minutes.map { SoundMachineEndRule.minutes($0) } ?? machine.store.rule
+        if let raw, let sound = SoundMachineSound(rawValue: raw) {
+            // A sound this build lacks starts nothing, and says so.
+            guard machine.start(sound: sound, rule: rule) else {
+                return machine.problem ?? sound.unavailableMessage
+            }
+        } else {
+            machine.start(layers: machine.store.layers, rule: rule)
+        }
+        if let problem = machine.problem { return problem }
+        return "\(machine.title), \(SoundMachinePlan.remaining(until: machine.endsAt, now: Date()))."
+    }
+
     private func installExperimentalEngineIfEnabled(force: Bool = false) {
         guard force || BatonStorage.defaults.bool(forKey: Self.experimentalEngineKey) else { return }
         music.engineDeckProvider = { [weak self] in
@@ -1089,5 +1212,63 @@ private final class BackgroundAssertion {
         guard id != .invalid else { return }
         app.endBackgroundTask(id)
         id = .invalid
+    }
+}
+
+
+// MARK: - Add music (specs/add-music.md)
+
+/// One showing of the Add Music sheet, with the file it opens at when one was handed over.
+struct AddMusicRequest: Identifiable, Equatable {
+    let id = UUID()
+    var file: URL?
+
+    /// What a file handed over from outside does: open Add Music, or wait behind the one already
+    /// there. Replacing that one would take its sheet away mid-upload, which cancels the upload;
+    /// the launch sheet keeps it the same way for a document (`PendingPresentation.next(among:)`),
+    /// and the share inbox leaves audio unclaimed meanwhile (`MobileDocuments.inboxClaim`).
+    static func offer(_ file: URL, to current: AddMusicRequest?, waiting: inout [URL]) -> AddMusicRequest {
+        guard let current else { return AddMusicRequest(file: file) }
+        waiting.append(file)
+        return current
+    }
+
+    /// The person closed Add Music: the next file waiting, if any, has its turn. Files opened
+    /// here go first; then a song shared to Baton while the sheet was up, which the activation
+    /// pickup left in the share inbox because Add Music was taken.
+    static func next(after waiting: inout [URL], inbox claimShared: () -> URL? = { nil }) -> AddMusicRequest? {
+        if !waiting.isEmpty { return AddMusicRequest(file: waiting.removeFirst()) }
+        return claimShared().map { AddMusicRequest(file: $0) }
+    }
+}
+
+extension MobileModel {
+    /// The flow the sheet draws: the Baton server Settings configures (nil until it is set, and
+    /// never to an address the token must not travel to), and the music server for the scan and
+    /// the search after it.
+    func makeLibraryImportFlow() -> LibraryImportFlow {
+        LibraryImportFlow(
+            store: addedMusic,
+            server: { [weak self] in
+                self?.bearerGateway().map { GatewayLibraryImport(gatewayURL: $0.url, token: $0.token) }
+            },
+            library: { [weak self] in
+                guard let self, !self.isDemoMode else { return nil }
+                return try? NavidromeConfig.makeClient()
+            })
+    }
+
+    /// An audio file from outside (Files "Open in", the share sheet), copied first because the
+    /// handed-over file is readable only for a moment.
+    func offerAddMusic(_ url: URL) {
+        let staged = (try? MobileDocuments.stage(url)) ?? url
+        addMusicRequest = AddMusicRequest.offer(staged, to: addMusicRequest, waiting: &waitingAddMusicFiles)
+    }
+
+    /// Add Music was closed: the next file opened or shared while it was up, if any, opens it
+    /// again rather than waiting for Baton's next trip to the foreground.
+    func endAddMusic() {
+        addMusicRequest = AddMusicRequest.next(after: &waitingAddMusicFiles,
+                                               inbox: { MobileDocuments.claimSharedImport(kinds: .audio) })
     }
 }

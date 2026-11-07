@@ -8,6 +8,8 @@ Short answers to the questions that come up most. For step-by-step walkthroughs,
 - [About Baton](#about-baton)
   - [What is Baton?](#what-is-baton)
   - [Is Baton free?](#is-baton-free)
+  - [Do I need to run any servers?](#do-i-need-to-run-any-servers)
+  - [Why doesn't Baton host those services for me?](#why-doesnt-baton-host-those-services-for-me)
   - [How is Baton different from Tonebox?](#how-is-baton-different-from-tonebox)
   - [What platforms does Baton run on?](#what-platforms-does-baton-run-on)
 - [Servers and your library](#servers-and-your-library)
@@ -90,6 +92,7 @@ Short answers to the questions that come up most. For step-by-step walkthroughs,
   - [Can I cast to speakers?](#can-i-cast-to-speakers)
   - [Is there a menu-bar controller?](#is-there-a-menu-bar-controller)
   - [Can Baton tell me what a podcast episode said?](#can-baton-tell-me-what-a-podcast-episode-said)
+  - [Can I add my own sounds to the Sound Machine?](#can-i-add-my-own-sounds-to-the-sound-machine)
 - [Speaking and reading aloud](#speaking-and-reading-aloud)
   - [Can Baton speak things out loud?](#can-baton-speak-things-out-loud)
   - [With several agents running, how do I tell which one is speaking?](#with-several-agents-running-how-do-i-tell-which-one-is-speaking)
@@ -106,6 +109,7 @@ Short answers to the questions that come up most. For step-by-step walkthroughs,
   - [Which documents can Baton read?](#which-documents-can-baton-read)
   - [Can I start from a file in Finder?](#can-i-start-from-a-file-in-finder)
   - [How do I get a document onto my iPhone?](#how-do-i-get-a-document-onto-my-iphone)
+  - [Why didn't my phone tell me the book was ready?](#why-didnt-my-phone-tell-me-the-book-was-ready)
   - [Why did my book stop part way?](#why-did-my-book-stop-part-way)
   - [Does my document leave my device?](#does-my-document-leave-my-device)
   - [Can I choose the narrator?](#can-i-choose-the-narrator)
@@ -141,14 +145,25 @@ isn't](HELP.md#what-baton-is-and-what-it-isnt).
 
 ### Is Baton free?
 
-The Mac app is. It's a give-away from [Tonebox](https://tonebox.io), with no subscription and
-no catalog rent: you're playing music you already own, on a server you already run.
+The Mac app is free. The iPhone app, on the App Store as
+[Baton: Navidrome Music Player](https://apps.apple.com/app/id6798304294), is a one-time purchase
+of $5.99, which pays for the Apple developer account it is signed with. Neither has a
+subscription, in-app purchases or a Baton account: you play music you already own on a music
+server you choose. Both apps' source is available under the MIT licence, so you can also build
+the iPhone app yourself. See [Baton on iPhone](HELP.md#baton-on-iphone).
 
-The iPhone app costs money. It's on the App Store as
-[Baton: Navidrome Music Player](https://apps.apple.com/app/id6798304294), and the price covers
-the Apple developer account the Mac build is signed and notarized with. The source of both is
-in the repository under the same licence, so you can build the iPhone app yourself instead.
-See [Baton on iPhone](HELP.md#baton-on-iphone).
+### Do I need to run any servers?
+
+To play your own library, you need a music server such as Navidrome. The demo library works
+without one. Books made on a server, speech, transcription and sharing use optional servers
+you set up yourself. They stay off until you enter an address. See
+[What works without any server of your own](HELP.md#what-works-without-any-server-of-your-own).
+
+### Why doesn't Baton host those services for me?
+
+Baton is free and has no accounts. Hosting books, voices or shared songs for everyone would
+mean storing other people's documents and music and paying to run those services. Instead,
+you choose where they run and what they keep.
 
 ### How is Baton different from Tonebox?
 
@@ -193,6 +208,14 @@ No. Baton plays *your* library from *your* music server. It is deliberately not 
 catalog like Spotify or Tidal, so there's nothing to browse until you connect a music server.
 See [What Baton is, and what it isn't](HELP.md#what-baton-is-and-what-it-isnt).
 
+### Can I add a song that isn't on my server?
+
+Yes, from a file or from a link to an audio file: **File → Add Music…** on the Mac, or **+** in
+Library on the iPhone. Baton can put it into your music library through your own Baton server, if
+you've set that up, or keep it on the device. Navidrome can't receive files from apps, which is why
+the library route goes through your Baton server. See [Adding music from a file or a
+link](HELP.md#adding-music-from-a-file-or-a-link).
+
 ### How do I connect?
 
 On the Mac, the first-launch screen asks for your music server's address and either a username
@@ -209,8 +232,9 @@ server](HELP.md#using-more-than-one-music-server).
 
 ### Does Baton do podcasts and internet radio?
 
-Yes. **Podcasts** plays shows your server hosts, and it can also follow any podcast by its RSS
-feed directly (which is how it works on Navidrome). **Radio** plays internet-radio stations you
+Yes. On the Mac, **Podcasts** plays shows your server hosts, and it can also follow any podcast
+by its RSS feed directly (which is how it works on Navidrome). The iPhone follows shows by RSS
+feed, and the shows you follow travel between the two. **Radio** plays internet-radio stations you
 add, including plain-HTTP streams, and shows the live track each station is broadcasting. Both
 are in the Mac's sidebar and under **Library** on the iPhone. See [Podcasts](HELP.md#podcasts)
 and [Internet radio](HELP.md#internet-radio).
@@ -223,8 +247,8 @@ the app: four real tracks, played through the real engine, with nothing going ov
 
 On the Mac, **Try the demo server** fills in Navidrome's public demo server. The Navidrome
 project runs it, so it can be slow or offline. Connect your own music server whenever you like:
-on the iPhone that's **Settings → Connect to Navidrome…**, on the Mac **Settings → Music
-Servers**. See [The demo library](HELP.md#the-demo-library).
+on the iPhone that's **Settings → Music server → Connect to Navidrome…**, on the Mac
+**Settings → Music Servers**. See [The demo library](HELP.md#the-demo-library).
 
 ## Your settings on more than one device
 
@@ -363,34 +387,25 @@ security](HELP.md#privacy-and-security).
 
 ### Does Baton phone home?
 
-Baton has no catalog server of its own, and it never sends your library to its developer. With
-nothing turned on, it talks to your music server and, on the Mac, to Baton's update feed, which
-it checks for new versions by default (you can turn that off in **Settings → About →
-Updates**). Everything else happens only when you share something or set it up:
+Baton has no catalog server of its own and never sends your library to its developer. It
+connects to your music server. On the Mac, automatic update checks use Baton's public update
+feed; you can turn them off in **Settings → About → Updates**. **Settings → About** also
+fetches the supporters list, a small public file on Baton's website.
 
-- Baton's share service, when you share a song, mixtape or book. The audio is encrypted on
-  your device first. Its records count opens and plays with a daily visitor code instead of
-  anyone's address (the web server's troubleshooting log is described in the
-  [privacy policy](https://batonmusic.app/privacy.html#sharing-records)). It also stores any
-  reaction your friend sends back.
-- ListenBrainz and Last.fm, if you set up scrobbling.
-- Telegram or Discord, if you connect a chat bot on the Mac.
-- Crash reports, sent to Baton's developer through Crashbox, if you turn on **Send crash &
-  error reports** on the Mac or **Send crash reports** on the iPhone. Both are off by default.
-  A report never includes your music, library, server address or account, and Baton doesn't
-  confirm that it arrived.
-- LRCLIB, if you turn on missing-lyrics lookup. It receives the song's title, artist, album
-  and length.
-- MusicBrainz, ListenBrainz, Last.fm and YouTube, if you turn on **Look outside my library**
-  to find music you don't have.
-- The model provider you choose for plain-English commands and the music friend, and a
-  cloud model for book text, but only once you allow it.
-- Open Library, when you use **Find Cover…** on a book. Only the title and author are sent.
+Other requests depend on what you choose to use:
 
-Then there are the servers you set up yourself: speech and transcription servers, your Baton
-server, podcast feeds, radio stations and webhook actions. Your Baton server keeps the text of
-documents you turn into books, and the books' audio, on that machine until you remove them, and
-none of it reaches Baton's developer. See [Privacy and security](HELP.md#privacy-and-security).
+- The share server you enter, when you share something, or the origin of a link you open.
+  Uploads are encrypted on your device; preview details and reactions may be readable.
+- ListenBrainz or Last.fm if you set up scrobbling; Telegram or Discord if you connect a bot.
+- Crashbox if you turn on crash reporting, which is off by default. Reports exclude your
+  music, library, server address and account; Baton does not confirm delivery.
+- LRCLIB if you turn on missing lyrics; the outside discovery sources you enable; Open
+  Library when you choose **Find Cover…**; and a model provider you configure.
+- Your speech, transcription and Baton servers, podcast feeds, radio stations and webhook
+  actions. A Baton server keeps the documents and audio you ask it to make on that machine.
+
+There is no default upload server. See [Privacy and security](HELP.md#privacy-and-security)
+and the [privacy policy](https://batonmusic.app/privacy.html) for recipients and retention.
 
 ### Is the control server a security risk?
 
@@ -410,17 +425,19 @@ listening to. See [Transcripts and summaries](HELP.md#transcripts-and-summaries)
 ## Sharing with friends
 
 Send a song, a mixtape or a book to someone who isn't on your server. These answers cover what
-your friend sees and what Baton's share service keeps.
+your friend sees and what your share server keeps.
 
 ### Can I send a song to a friend who isn't on my server?
 
-Yes. Choose **Share…** in a song's menu (or **Playback → Share Current Track…** on the Mac),
-then **Create Link**. Your friend plays it in any browser, with no app and no account. The song
-is encrypted on your device and the key is in the link, so Baton's share service can't play it.
+Yes, after you set up a share server of your own. Enter its HTTPS address under
+**Settings → About → Sharing** on the Mac or **Settings → Sharing → Share server** on the
+iPhone. Then choose **Share…** in a song's menu and **Create Link**. Your friend needs no app
+or account. Audio is encrypted on your device, with the key in the link, so your share server
+cannot play it. See [Running your own share server](HELP.md#running-your-own-share-server).
 
 A link lasts 1, 7 or 30 days. **Shared Links** shows how often each link was opened and played,
-and lets you extend or revoke it: on the Mac it's in **Settings → About → Shared Links**, on the
-iPhone in **Settings → Shared Links**. See [Sharing a song](HELP.md#sharing-a-song).
+and lets you extend or revoke it: on the Mac it's in **Settings → About → Sharing**, on the
+iPhone in **Settings → Sharing → Shared Links**. See [Sharing a song](HELP.md#sharing-a-song).
 
 If you ask an agent to share for you, its answer carries the whole link, key included. The key
 then passes through that agent's model provider, and through Telegram or Discord if you asked
@@ -428,8 +445,9 @@ there, and anyone holding that copy can play the song until you revoke the link.
 
 ### Does a shared link open in Baton?
 
-If your friend has Baton on their iPhone or Mac, a song or mixtape link opens in Baton, where
-they can play it or find their own copy. Everyone else gets the browser player. Links to a
+Song and mixtape links from Baton's listed link hosts or your configured share server can
+open in Baton, where you can play them or find your own copy. Links from other servers open
+in their browser player. Receiving a link needs no share server of your own. Links to a
 whole book, an album or a playlist always open in the browser. See [When a friend sends you a
 song](HELP.md#when-a-friend-sends-you-a-song).
 
@@ -450,19 +468,18 @@ book](HELP.md#sharing-a-whole-book).
 
 ### Where are my friend's reactions kept?
 
-On Baton's share service, until the link ends. A reaction is an emoji, plus a name and a reply
+On the link's share server, until the link ends. A reaction is an emoji, plus a name and a reply
 if your friend types them. Unlike the song, reactions aren't encrypted, so they're readable on
 the service. Your app fetches them when you open **Shared Links**. See
 [Reactions](HELP.md#reactions).
 
 ### How long does the share service keep things?
 
-The shared song, mixtape or book and its reactions are deleted when the link expires or you
-revoke it, and to your friend a revoked link looks the same as an expired one. Counts of opens
-and plays are kept for up to 400 days.
-
-The service is backed up every night to an encrypted offsite backup. A backup can keep a copy
-for up to about 30 nights after a link ends, and longer until pruning of old backups ships. See
+Expiry or revocation stops access and schedules deletion of the uploaded audio, preview
+metadata and reactions. Failed cleanup is retried. The supplied service keeps activity
+records for up to 400 days; the operator controls its request logs and backups. Revocation
+does not erase backup copies. For earlier links on the developer's service, see its
+[privacy policy](https://batonmusic.app/privacy.html#sharing). See also
 [How private sharing is](HELP.md#how-private-sharing-is).
 
 ## Alarms and timers
@@ -637,8 +654,9 @@ leave it. See [Saying it in your own words](HELP.md#saying-it-in-your-own-words)
 Yes. The control server runs while Baton is open on the Mac. It offers 41 music operations
 (including a `music_build_mix` tool that assembles a mix to a length you ask for), two
 behind-the-scenes audio-focus operations for ducking, `speak_summary` and `read_aloud` for
-speaking, tools for documents and books while **Documents** is on, and tools for Baton's other
-screens, such as podcasts, radio, downloads and shared links.
+speaking, transcripts and summaries, the Sound Machine, meeting interpretation, tools for
+documents and books while **Documents** is on, and tools for Baton's other screens, such as
+podcasts, radio, downloads and shared links.
 
 It publishes five live views (what's playing, your queue, playlists, liked music, and recent
 history), and it writes a discovery file at `~/Library/Application Support/Baton/mcp.json` with
@@ -721,9 +739,10 @@ uses](HELP.md#the-two-servers-baton-uses).
 ### Which address needs a /v1 on the end?
 
 The **model provider** does, because `/chat/completions` hangs off it. The **Baton server** does
-not: give it the bare host and port, such as `http://192.0.2.10:8788`. They sit next to each
-other and want opposite shapes, which is easy to miss, so Baton drops a trailing `/v1` from the
-Baton server address if you paste one. See [Turning it on, on the
+not: give it the bare host and port, such as `http://192.0.2.10:8788`. On the iPhone the two
+live on different screens (**Settings → Baton Server** and the friend's **API base URL**), and
+they want opposite shapes, which is easy to miss, so Baton drops a trailing `/v1` from the Baton
+server address if you paste one. See [Turning it on, on the
 iPhone](HELP.md#turning-it-on-on-the-iphone).
 
 ### What does the fallback actually do?
@@ -736,9 +755,11 @@ iPhone](HELP.md#turning-it-on-on-the-iphone).
 
 ### I set a key and it still says it can't answer.
 
-The **Understand plain English** switch is almost certainly still off. A key with the switch off
-does nothing, on either device. Plain commands are free either way: "Pause", "next", "louder"
-and their like are understood directly, without asking a model anything. See [Turning it on, on
+On the Mac, the **Understand plain English** switch is almost certainly still off. A key with the
+switch off does nothing. (The iPhone has no such switch: its friend uses the model whenever one
+is set up.) In the Mac window and over Telegram or Discord, fixed commands such as "pause",
+"next" and "vol 40" are free either way, because they're understood directly without asking a
+model anything. See [Turning it on, on
 the Mac](HELP.md#turning-it-on-on-the-mac).
 
 ### Where does my data go?
@@ -766,15 +787,19 @@ recognise. See [Turning it on, on the Mac](HELP.md#turning-it-on-on-the-mac).
 ### Is the friend on my Mac the same one on my phone and in Telegram?
 
 Yes, and that's the most useful thing about it. The Mac window, the phone's Friend tab, and the
-Telegram and Discord bridges are all one friend sharing one conversation, so a preference it
-learns in one place holds in the others, and a thumbs-down you give here counts the same as one
-you give in Telegram. See [The music friend](HELP.md#the-music-friend).
+Telegram and Discord bridges are all one friend, sharing what it remembers about you and what it
+has learned from your feedback (between Mac and iPhone, through your Baton server). A preference
+it learns in one place holds in the others, and on the Mac a thumbs-down you give in the window
+counts the same as one you give in Telegram. Each chat keeps its own recent back-and-forth,
+though. See [The music friend](HELP.md#the-music-friend).
 
 ### Can I talk to it instead of typing?
 
-Yes. On the Mac, click the microphone in the composer and talk; click it again to stop and send.
-macOS asks for microphone and speech-recognition permission the first time, and if you decline,
-the window says so rather than failing silently. See [The music
+Yes, on the Mac and the iPhone. Click or tap the microphone in the composer and talk, then again
+to stop and send. You're asked for microphone and speech-recognition permission the first time,
+and if you decline, the friend says so rather than failing silently. Speech is recognised on your
+device where it can be, and by Apple's speech service where it can't. Ask by voice and the
+friend reads its answer aloud too. See [The music
 friend](HELP.md#the-music-friend).
 
 ### How do I correct it when it gets something wrong?
@@ -811,8 +836,9 @@ played half of it, up to a four-minute cap. See [Scrobbling](HELP.md#scrobbling)
 
 ### Does Baton work offline?
 
-Yes, for downloaded music. You can download tracks, albums, mixes, playlists and podcast
-episodes and play them without re-streaming. On the Mac, **Downloads** manages them, with
+Yes, for downloaded music. On the Mac you can download tracks, albums, mixes, playlists and
+podcast episodes; on the iPhone, songs, albums and playlists. Either way they play without
+re-streaming. On the Mac, **Downloads** manages them, with
 play-all and shuffle, batch actions, total size on disk and **Offline mode**. On the iPhone it's
 **Library → Downloads**, with its own **Offline mode** and **Retry all** for failed downloads.
 Browsing new content, and streaming anything you haven't downloaded, still needs your server.
@@ -830,7 +856,8 @@ colors](HELP.md#adaptive-artwork-colors).
 On the iPhone, yes. The **Now Playing** widget comes in the three home-screen sizes and the
 three lock-screen shapes, and the medium and large ones have Play/Pause and Next buttons.
 Tapping a widget opens the full player. While music plays, a Live Activity shows what's on with
-a progress bar that runs by itself, and you can see it without unlocking the phone.
+a progress bar that runs by itself, and you can see it without unlocking the phone. Control
+Center has a **Sound Machine** control that starts your last sound or stops it.
 
 **Tip:** the link `baton://player` opens the full player directly, in both apps.
 
@@ -842,7 +869,10 @@ Activities](HELP.md#widgets-the-lock-screen-and-live-activities).
 
 On the iPhone. "Play something in Baton", "Play music in Baton" and "Resume Baton" work out
 loud, and the Shortcuts app has Play songs matching, Play music, Pause music, Play or pause,
-Next track, Previous track and Like the current track to build automations from. Siri can't
+Next track, Previous track and Like the current track to build automations from. The Sound
+Machine answers too: "Start the sound machine in Baton", "Play Rain in Baton" and "Stop the sound
+machine in Baton", with Start Sound Machine, Stop Sound Machine and a Sound Machine switch in
+Shortcuts. Siri can't
 take the album name in the same sentence yet: it asks instead. See [Siri and
 Shortcuts](HELP.md#siri-and-shortcuts).
 
@@ -872,8 +902,8 @@ casting are planned. See [Media keys and AirPlay](HELP.md#media-keys-and-airplay
 ### Is there a menu-bar controller?
 
 Yes, on the Mac. Baton puts an item in the menu bar with the current track, Play/Pause, Next and
-Previous, Mute, Like, Volume, the sleep timer, **Set Alarm…** and **Start Timer…**, plus ways to
-open the main window or the mini-player. It keeps Baton (and the control server) running in the
+Previous, Mute, Like, Volume, the sleep timer, **Set Alarm…** and **Start Timer…**, the Sound
+Machine's mixes and sounds, plus ways to open the main window or the mini-player. It keeps Baton (and the control server) running in the
 background even when every window is closed. See [The menu-bar
 controller](HELP.md#the-menu-bar-controller).
 
@@ -884,10 +914,21 @@ your own network and gets back a transcript with a timestamp on every line, so y
 along and tap any line to jump there. It can also write a summary with timestamped chapter
 marks.
 
-Both are off until you set a host: **Settings → Speech → Transcription** on the Mac, **Settings
-→ Transcription** on the iPhone. Neither ever happens on its own. Transcribing an episode is a
+Transcription is off until you turn on **Transcribe spoken tracks** and give it a host:
+**Settings → Speech → Transcription** on the Mac, **Settings → Transcription** on the iPhone.
+Summaries also need the music friend's model. Neither ever happens on its own. Transcribing an episode is a
 minute or two of work on a GPU, so Baton waits for you to ask. See [Transcripts and
 summaries](HELP.md#transcripts-and-summaries).
+
+### Can I add my own sounds to the Sound Machine?
+
+Yes. Tap **Your Sounds** under the sounds in the Sound Machine, then **From Files** or **From a
+Link**. Any recording of at least 20 seconds works, and Baton keeps up to the first 10 minutes of
+a longer one. It trims the silence at the ends,
+evens out the loudness and joins the end to the start so it loops smoothly, and you can preview
+it before you save it. A link has to start with https:// and go straight to an audio file such as
+an MP3 or M4A; YouTube and streaming pages don't work. Your sounds play, mix and save in mixes like the others, and stay
+on the device you added them on. See [Sound Machine](HELP.md#sound-machine).
 
 ## Speaking and reading aloud
 
@@ -1026,8 +1067,7 @@ files. See [Listening to a document](HELP.md#listening-to-a-document).
 
 Share it to Baton from another app's share sheet (a web page in Safari works too), open it in
 Baton from Files, or use the **+** menu on the Books screen: **Import a File…** or **Import a
-Link…**. The phone makes the book on your Baton server, so set that up first under **Settings →
-Music Friend**.
+Link…**. The phone makes the book on your Baton server, so set that up first under **Settings → Baton server**.
 
 If the Baton server cannot make books, the import screen offers **Send to my Mac**, which passes
 the document through your Baton server to Baton on your Mac. The Baton server keeps it for up
@@ -1037,12 +1077,18 @@ AirDropping the file to your Mac. A book made on the Mac arrives on the phone to
 the Baton server is there already, and one made on the Mac itself is sent to your Baton server
 as each chapter is done. See [Listening to a document](HELP.md#listening-to-a-document).
 
+### Why didn't my phone tell me the book was ready?
+
+A server you run yourself does not have the app developer's APNs push key, so it cannot send
+an instant "Chapter 1 is ready" notice. The book still arrives when you open Baton or iOS
+allows a background refresh. Baton asks for notification permission only after your current
+server accepts a push registration. See [Book storage](HELP.md#book-storage).
+
 ### Why did my book stop part way?
 
 The voice host stopped answering. The book's row in Books says so, and the book carries on by
 itself when the host is reachable again. Check that the host is running and that its address is
-right: in **Settings → Speech** on the Mac, or the Baton server under **Settings → Music
-Friend** on the iPhone. See [Listening to a document](HELP.md#listening-to-a-document).
+right: in **Settings → Speech** on the Mac, or the Baton server under **Settings → Baton server** on the iPhone. See [Listening to a document](HELP.md#listening-to-a-document).
 
 ### Does my document leave my device?
 

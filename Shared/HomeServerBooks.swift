@@ -113,6 +113,10 @@ final class HomeServerBooks {
     /// twice; whether to say it at all (never with the app in front) is the phone's to decide.
     /// Nil on the Mac, which announces nothing and keeps its records as before.
     @ObservationIgnored var firstChapterArrived: (@MainActor (Record) -> Void)?
+    /// This install's id for the book-ready push (specs/book-ready-push.md): named on a book's
+    /// first send so the home server tells this device when chapter 1 is stored. Nil (the Mac,
+    /// a phone without push) sends no name, as before.
+    @ObservationIgnored var notifyDevice: @MainActor () -> String? = { nil }
     /// Told each listing this device reads while collecting, after adoption, so book covers are
     /// settled with the home server on the same round.
     @ObservationIgnored var listed: (@MainActor (GatewayBookClient.Listing) async -> Void)?
@@ -192,7 +196,7 @@ final class HomeServerBooks {
     @discardableResult
     func submit(_ book: PreparedBook) async throws -> String {
         guard let client = gateway() else { throw Problem.notConfigured }
-        let summary = try await client.submit(book)
+        let summary = try await client.submit(book, notifyDevice: notifyDevice())
         // Sent again from here: a book removed from this device earlier is wanted again.
         unhide(documentID: book.documentID)
         var kept = records.filter { $0.jobID != summary.id }

@@ -112,7 +112,8 @@ struct PendingShareInbox: Sendable {
 
     /// Take the oldest valid share out of the inbox, moving it under `staging`, and tidy away
     /// anything that cannot be offered. Returns nil when there is nothing to open.
-    func claimOldest(into staging: URL, now: Date = Date()) -> Claimed? {
+    /// `accepting` passes over a share without touching it, so one kind can be left for later.
+    func claimOldest(into staging: URL, now: Date = Date(), accepting: (Marker) -> Bool = { _ in true }) -> Claimed? {
         let fileManager = FileManager.default
         removeAbandonedWrites(now: now)
         let folders = (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey],
@@ -125,7 +126,8 @@ struct PendingShareInbox: Sendable {
                 try? fileManager.removeItem(at: folder)
             }
         }
-        for (folder, marker) in valid.sorted(by: { ($0.marker.created, $0.marker.id) < ($1.marker.created, $1.marker.id) }) {
+        for (folder, marker) in valid.sorted(by: { ($0.marker.created, $0.marker.id) < ($1.marker.created, $1.marker.id) })
+            where accepting(marker) {
             let claimed = staging.appendingPathComponent(marker.id, isDirectory: true)
             do {
                 try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -205,20 +207,45 @@ struct PendingShareInbox: Sendable {
         return nil
     }
 
+    /// An audio file by its name, the formats Add Music takes (`LibraryImportContract.Format`;
+    /// Foundation only here, so the extension needs no package).
+    static func isAudioName(_ name: String) -> Bool {
+        audioExtensions.contains((name as NSString).pathExtension.lowercased())
+    }
+
+    /// The extensions of `LibraryImportContract.Format`, the only audio Add Music takes; a test
+    /// keeps the two lists equal.
+    static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav", "aiff", "aif"]
+
+    /// What the extension says after keeping something: audio is added as music, anything else
+    /// becomes a book.
+    static func nextStep(for marker: Marker) -> String {
+        marker.kind == .file && isAudioName(marker.originalName)
+            ? "Open Baton to add it to your music." : "Open Baton to make the audiobook."
+    }
+
     static func isWebLink(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
     }
 
     /// A Baton share link (`https://batonmusic.app/s/<id>#<key>`, `/m/`, `/b/`, or `baton://`),
     /// whose fragment is a key. Foundation only, so the extension can ask without BatonShareKit;
-    /// the hosts are `ShareLink.hosts`, and `ShareInboxTests` checks the two agree.
-    static func isBatonShareLink(_ url: URL) -> Bool {
+    /// the hosts are `ShareLink.hosts`, and `ShareInboxTests` checks the two agree. The app also
+    /// passes the user's own share server (`shareServer`), whose links are shares too (O4); the
+    /// extension cannot read that setting, so there a link on it is kept without its fragment.
+    static func isBatonShareLink(_ url: URL, shareServer: URL? = nil) -> Bool {
         let scheme = url.scheme?.lowercased() ?? ""
         if scheme == "baton" { return ["share", "mixtape"].contains(url.host?.lowercased() ?? "") }
-        guard ["http", "https"].contains(scheme), let host = url.host?.lowercased(), batonShareHosts.contains(host) else { return false }
+        guard ["http", "https"].contains(scheme), let host = url.host?.lowercased() else { return false }
+        let onOwnServer = shareServer.map { server in
+            server.host?.lowercased() == host && server.scheme?.lowercased() == scheme
+                && (server.port ?? 443) == (url.port ?? (scheme == "https" ? 443 : 80))
+        } ?? false
+        guard batonShareHosts.contains(host) || onOwnServer else { return false }
         return ["/s/", "/m/", "/b/"].contains { url.path.hasPrefix($0) }
     }
 
+    // Retired host remains denied here so old fragment keys cannot enter the page inbox.
     static let batonShareHosts: Set<String> = ["batonmusic.app", "www.batonmusic.app", "baton.tonebox.io"]
 
     /// The address with no fragment: a page is read without one, and a fragment can be a secret.

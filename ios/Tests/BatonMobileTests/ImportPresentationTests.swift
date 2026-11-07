@@ -120,6 +120,36 @@ final class ImportPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.closed(pending: later, whatsNewWanted: false), .endImport)
     }
 
+    /// Add Music's upload runs in its sheet, so a document shared mid-upload took the sheet (it
+    /// ranks first) and the upload stopped. A screen already up that is still
+    /// waiting keeps the sheet; the document takes its turn once the person closes it.
+    func testAScreenStillAtWorkKeepsTheSheetFromAHigherRankedArrival() {
+        var presentation = PendingPresentation<String>()
+        func now(_ pending: String?) -> PendingPresentation<String>.Situation {
+            .init(pending: pending, isActive: true, waitsForGate: false, otherPresentationUp: false, now: start)
+        }
+        XCTAssertEqual(presentation.step(now(presentation.next(among: ["add-music"]))), .show("add-music"))
+        presentation.appeared("add-music")
+
+        let pending = presentation.next(among: ["document", "add-music"])
+        XCTAssertEqual(pending, "add-music", "the sheet on screen keeps it; the document waits")
+        XCTAssertEqual(presentation.step(now(pending)), .idle)
+        XCTAssertEqual(presentation.closed(pending: pending, whatsNewWanted: false), .endImport,
+                       "closing Add Music ends Add Music, not the waiting document")
+
+        let after = presentation.next(among: ["document"])
+        XCTAssertEqual(after, "document")
+        XCTAssertEqual(presentation.step(now(after)), .show("document"), "then the document has its turn")
+    }
+
+    /// Not yet on screen, nothing is at work in it, so the higher-ranked arrival goes first.
+    func testASheetNotYetOnScreenGivesWayToAHigherRankedArrival() {
+        var presentation = PendingPresentation<String>()
+        _ = presentation.step(.init(pending: "add-music", isActive: true, waitsForGate: false,
+                                    otherPresentationUp: false, now: start))
+        XCTAssertEqual(presentation.next(among: ["document", "add-music"]), "document")
+    }
+
     func testClosingTheImportScreenClearsThePresentation() {
         var presentation = ImportPresentation()
         XCTAssertEqual(presentation.step(at(0, pending: doc)), .show(doc))

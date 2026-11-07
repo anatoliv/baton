@@ -204,9 +204,12 @@ final class AgentConfig {
     var isConfigured: Bool {
         switch route {
         case .gateway:
+            // The address and its token, the same two fields every Baton server request needs
+            // (`MobileModel.bearerGateway`): without the token every request is refused, so a
+            // "configured" server with none would promise a Test that cannot pass.
             guard let url = URL(string: gatewayURL.trimmingCharacters(in: .whitespaces)),
                   url.scheme?.hasPrefix("http") == true else { return false }
-            return true
+            return !gatewayToken.trimmingCharacters(in: .whitespaces).isEmpty
         case .direct:
             return !apiKey.trimmingCharacters(in: .whitespaces).isEmpty
                 && !model.trimmingCharacters(in: .whitespaces).isEmpty

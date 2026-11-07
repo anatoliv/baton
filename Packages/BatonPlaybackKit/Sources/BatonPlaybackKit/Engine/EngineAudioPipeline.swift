@@ -296,6 +296,18 @@ public final class EngineAudioPipeline {
         handleConfigurationChange()
     }
     public var isEngineRunningForTesting: Bool { engine.isRunning }
+
+    /// Stands in for a deck's `play()`, so a test can make it raise the way AVFAudio does
+    /// when the output device never renders ("player did not see an IO cycle."). Nil outside
+    /// tests. An internal task.
+    nonisolated(unsafe) static var playNodeOverride: ((AVAudioPlayerNode) -> Void)?
+    /// Puts a tap on the meter's bus, so `startMetering`'s own `installTap` raises the way
+    /// AVFAudio does on an occupied bus. `freeMeterBusForTesting` takes it off again.
+    func occupyMeterBusForTesting() {
+        eq.installTap(onBus: 0, bufferSize: 1024, format: nil) { @Sendable _, _ in }
+    }
+    func freeMeterBusForTesting() { eq.removeTap(onBus: 0) }
+    var isMeteringForTesting: Bool { meteringSnapshot != nil }
     #endif
 
     private func handleConfigurationChange() {
@@ -462,7 +474,31 @@ public final class EngineAudioPipeline {
                 return
             }
         }
-        node(deck).play()
+        // And the engine running is not the same as the device rendering. When the output
+        // device never cycled, `play()` raises "player did not see an IO cycle." instead of
+        // returning, which is what crashed 0.20.16 from the speech player; caught here, it is
+        // a refused play, handled like the refused restart above: log and return, keeping
+        // the node, the engine and what is scheduled exactly as they were.
+        //
+        // Deliberately not the speech player's "stop the engine now". A stop discards the
+        // decks' audio and zeroes the played-frame count, and nothing here can re-anchor the
+        // controller's clock, so a resume at 3:00 read 0:00 and the recovery restarted the
+        // song (review of 9a5a0717). Left alone, the deck holds queued audio that nothing
+        // renders, which is exactly what `PlayheadStallDetector` watches for: its recovery
+        // restarts the I/O unconditionally, so cold, and re-anchors at the real playhead.
+        let player = node(deck)
+        #if DEBUG
+        let override = Self.playNodeOverride
+        #else
+        let override: ((AVAudioPlayerNode) -> Void)? = nil
+        #endif
+        guard let raised = ObjCException.catching({
+            if let override { override(player) } else { player.play() }
+        }) else { return }
+        engineLog.error("""
+            engine: play() raised on deck \(String(describing: deck), privacy: .public), \
+            \(raised.name.rawValue, privacy: .public): \(raised.reason ?? "no reason given", privacy: .public)
+            """)
     }
     public func pause(_ deck: DeckID) {
         _ = playedFrames(on: deck) // capture position before the node stops reporting it
@@ -601,7 +637,21 @@ public final class EngineAudioPipeline {
                 ))
             }
         }
-        eq.installTap(onBus: 0, bufferSize: 1024, format: nil, block: tap)
+        // `installTap` raises rather than returns on an occupied bus or a format it refuses,
+        // and a raise unwinding through Swift corrupts the main thread's concurrency state
+        // (see `ObjCException`). A meter that will not attach is not worth the music, so the
+        // engine keeps playing; metering is left off, not half on, and a later start retries.
+        let eq = eq
+        if let raised = ObjCException.catching({
+            eq.installTap(onBus: 0, bufferSize: 1024, format: nil, block: tap)
+        }) {
+            engineLog.error("""
+                engine: the meter tap would not install, \(raised.name.rawValue, privacy: .public): \
+                \(raised.reason ?? "no reason given", privacy: .public)
+                """)
+            meteringSnapshot = nil
+            analyzer.reset()
+        }
     }
 
     public func stopMetering() {

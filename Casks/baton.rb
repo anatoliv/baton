@@ -3,8 +3,8 @@ cask "baton" do
   # and sparkle:version, and Homebrew's Sparkle livecheck strategy reports them
   # as one comma value. Pinning only the short version makes `brew audit` fail
   # with "differs from ... retrieved by livecheck" and breaks autobumping.
-  version "0.20.16,133"
-  sha256 "d415f83d773b2d45d6794f3956a2041b2da2091063ac6a824982f7519d0f8c50"
+  version "0.20.32,149"
+  sha256 "2d5b86055e4f35815433111e14b5671323251aaa454f88b77a61da63195ec6d4"
 
   url "https://batonmusic.app/Baton-#{version.csv.first}.dmg"
   name "Baton"

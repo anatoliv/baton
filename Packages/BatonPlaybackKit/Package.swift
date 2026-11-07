@@ -12,9 +12,16 @@ let package = Package(
         .package(path: "../BatonMCPProtocol"),
     ],
     targets: [
+        // Objective-C, because only Objective-C can catch an `NSException`: AVFAudio reports
+        // some failures by raising, and one that unwinds through a Swift task corrupts the
+        // concurrency runtime's state for the thread (Mac 0.20.16 crash, see ObjCException).
+        // Here rather than in BatonSpeech so the engine, the speech player and the shared voice
+        // input all reach the one copy.
+        .target(name: "BatonObjCExceptions"),
         .target(
             name: "BatonPlaybackKit",
-            dependencies: ["BatonSubsonicModels", "BatonSubsonicKit", "BatonDSP", "BatonMCPProtocol"]
+            dependencies: ["BatonSubsonicModels", "BatonSubsonicKit", "BatonDSP", "BatonMCPProtocol",
+                           "BatonObjCExceptions"]
         ),
         .testTarget(
             name: "BatonPlaybackKitTests",

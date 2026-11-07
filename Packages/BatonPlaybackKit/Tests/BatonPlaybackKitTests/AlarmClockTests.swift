@@ -228,27 +228,59 @@ final class AlarmClockTests: XCTestCase {
             var active = 0
             var mostAtOnce = 0
             var syncs = 0
+            private var calls = 0
+            private var first: CheckedContinuation<Void, Never>?
+            let started: XCTestExpectation
+            let completed: XCTestExpectation
+            let extra: XCTestExpectation
+            init(started: XCTestExpectation, completed: XCTestExpectation, extra: XCTestExpectation) {
+                self.started = started
+                self.completed = completed
+                self.extra = extra
+            }
             func sync(_ store: AlarmStore) async {
+                calls += 1
+                let call = calls
                 active += 1
                 mostAtOnce = max(mostAtOnce, active)
                 // Like AlarmKit's clip preparation, this wait does not end when the sync is cancelled.
-                await Task { try? await Task.sleep(for: .milliseconds(500)) }.value
+                if call == 1 {
+                    await withCheckedContinuation { first = $0; started.fulfill() }
+                } else if call > 2 {
+                    extra.fulfill()
+                }
                 active -= 1
                 syncs += 1
+                if call <= 2 { completed.fulfill() }
+            }
+            func finishFirst() {
+                let continuation = first
+                first = nil
+                continuation?.resume()
             }
             func silence(id: UUID) {}
             func authorize() async -> Bool { true }
         }
         let store = AlarmStore(defaults: ThrowawayDefaults.make("alarms.serial"))
         let center = AlarmCenter(store: store, player: controller())
-        let system = SlowSystem()
+        let started = expectation(description: "the first sync entered")
+        let completed = expectation(description: "both system syncs finished")
+        completed.expectedFulfillmentCount = 2
+        let extra = expectation(description: "edits do not create a third sync")
+        extra.isInverted = true
+        let system = SlowSystem(started: started, completed: completed, extra: extra)
+        defer { system.finishFirst() }
         center.system = system
-        try? await Task.sleep(for: .milliseconds(300))
+        await fulfillment(of: [started], timeout: 5)
         XCTAssertEqual(system.active, 1, "the first sync is under way")
         store.save(BatonAlarm(hour: 7, minute: 0, choice: .song(tracks[0])))
         try? await Task.sleep(for: .milliseconds(300))
         store.save(BatonAlarm(hour: 8, minute: 0, choice: .song(tracks[1])))
-        try? await Task.sleep(for: .milliseconds(1800))
+        // Let each edit's 150ms debounce expire while the first sync stays held.
+        try? await Task.sleep(for: .milliseconds(300))
+        system.finishFirst()
+        await fulfillment(of: [completed], timeout: 5)
+        await fulfillment(of: [extra], timeout: 0.3)
         XCTAssertEqual(system.mostAtOnce, 1)
         XCTAssertEqual(system.syncs, 2, "the two edits made during the first sync coalesce into one more")
     }

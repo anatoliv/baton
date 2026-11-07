@@ -25,6 +25,12 @@ public struct ShareConfiguration: Sendable {
     /// Album and playlist links on `/b/` (specs/collection-sharing.md). Default-off; effective only
     /// with `booksEnabled`, whose routes, limits and page a collection shares.
     public var collectionsEnabled: Bool = false
+    /// Owner decision O1 (specs/self-hosted-services-gating.md, Lane F): the sharer ids
+    /// (`ShareHash.sharerID`, the pseudonymous id the store and events already carry) that may
+    /// make new links. Nil, the default, lets every install create, as before. Any other install
+    /// hears the paused answer; links that already exist keep opening, playing and taking
+    /// reactions, and their sharer can still list and revoke them.
+    public var allowedSharers: Set<String>? = nil
     public var adminToken: String?
     /// A separately provisioned local-operator capability. Nil disables every operator route.
     public var enforcement: EnforcementConfiguration? = nil
@@ -38,7 +44,7 @@ public struct ShareConfiguration: Sendable {
     public var limits: ShareLimits
     public var appAttest: AppAttestConfiguration?
 
-    public init(dataDirectory: URL, publicBase: URL = ShareLink.defaultBase, port: UInt16 = 8790,
+    public init(dataDirectory: URL, publicBase: URL = URL(string: "https://batonmusic.app")!, port: UInt16 = 8790,
                 enabled: Bool = true, adminToken: String? = nil, blobDelivery: BlobDelivery = .accel,
                 accelPrefix: String = "/_share_blobs",
                 // `ct` is the App Store campaign token. Attributing installs to it in App Analytics also
@@ -107,6 +113,16 @@ public struct ShareConfiguration: Sendable {
             case "0", "false", "": config.collectionsEnabled = false
             default: throw ConfigurationError("BATON_SHARE_COLLECTIONS must be 1 or 0")
             }
+        }
+        // Owner decision O1: unset or empty keeps today's open server, which self-hosters get by
+        // default. Anything else must be a list of 16-hex sharer ids, or the service refuses to
+        // start, so a typo neither opens nor closes creation by accident.
+        if let list = env["BATON_SHARE_ALLOWED_SHARERS"], !list.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let ids = list.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
+            guard !ids.isEmpty, ids.allSatisfy({ $0.range(of: "^[0-9a-f]{16}$", options: .regularExpression) != nil }) else {
+                throw ConfigurationError("BATON_SHARE_ALLOWED_SHARERS must list sharer ids (16 lowercase hex characters each)")
+            }
+            config.allowedSharers = Set(ids)
         }
         if let token = env["BATON_SHARE_ADMIN_TOKEN"], !token.isEmpty {
             guard token.count >= 32 else {

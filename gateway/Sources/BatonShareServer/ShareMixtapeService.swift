@@ -84,6 +84,7 @@ extension ShareService {
 
     private func createMixtape(_ request: HTTPRequestMessage, sharer: Sharer, who: ShareRequester) throws -> ShareResponse {
         guard config.enabled else { return .error(503, "share_disabled", "Sharing is paused for now.") }
+        if let denial = allowlistDenial(sharerID: sharer.id) { return denial }
         if let denial = try enforcementCreateDenial(sharer) { return denial }
         guard request.body.count <= 100_000, UniqueJSONKeys.validate(request.body), let body = try? JSONDecoder().decode(CreateMixtapeRequest.self, from: request.body) else { return .error(400, "invalid", "Not a bounded mixtape request.") }
         let valid = try body.validated(limits: config.limits)
@@ -175,6 +176,7 @@ extension ShareService {
     private func patchMixtape(_ request: HTTPRequestMessage, record: ShareRecord) throws -> ShareResponse {
         if let denial = try enforcementWriteDenial(record) { return denial }
         guard record.status == .pending || record.status == .ready, let body = try? JSONDecoder().decode(PatchShareRequest.self, from: request.body) else { return .error(409, "state", "This mixtape cannot be changed.") }
+        if body.extendBySeconds != nil, let denial = allowlistDenial(sharerID: record.sharerID) { return denial }
         if let extend = body.extendBySeconds {
             guard (1...config.limits.maxExpirySeconds).contains(extend), record.expiresAt > now else { throw ShareValidationError("extendBySeconds", "invalid extension") }
             try store.setExpiry(id: record.id, min(record.expiresAt + Int64(extend), now + Int64(config.limits.maxExpirySeconds)))

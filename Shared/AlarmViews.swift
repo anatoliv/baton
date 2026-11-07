@@ -365,12 +365,13 @@ private struct PresetButton: View {
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, minHeight: 36)
         }
+        // A capsule with a capsule ring, the same as the Sound Machine's chips.
         .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
         .tint(selected ? Color.accentColor : .secondary)
         .overlay {
             if selected {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                Capsule().strokeBorder(Color.accentColor, lineWidth: 2)
             }
         }
         .accessibilityAddTraits(selected ? .isSelected : [])

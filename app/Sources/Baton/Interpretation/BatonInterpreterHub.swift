@@ -61,6 +61,16 @@ final class BatonInterpreterHub {
         sessionID != nil
     }
 
+    /// The Kokoro address an interpretation speaks through: `tts_url` when the caller passed
+    /// one, else the host stored in Settings → Speech, else nil, which is "not set up".
+    static func kokoroURL(argument: String?) -> String? {
+        for candidate in [argument ?? "", SpeechConfig.kokoroBaseURL] {
+            let trimmed = candidate.trimmingCharacters(in: .whitespaces)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return nil
+    }
+
     func open(_ args: [String: Any], music: MusicModel, focus: BatonAudioFocusRegistry) async throws -> String {
         guard sessionID == nil, !opening else { throw BatonMCPToolError(message: "A meeting interpreter is already open. Close it before starting another.") }
         opening = true
@@ -75,6 +85,12 @@ final class BatonInterpreterHub {
         }
         let engine = args["voice_engine"] as? String ?? "kokoro"
         guard ["kokoro", "native"].contains(engine) else { throw BatonMCPToolError(message: "Choose Kokoro or the system voice.") }
+        // Refused here, before any route is built, rather than opened against an address
+        // nobody entered (O3).
+        let kokoroURL = Self.kokoroURL(argument: args["tts_url"] as? String)
+        if engine == "kokoro", kokoroURL == nil {
+            throw BatonMCPToolError(message: "Kokoro isn't set up on this Mac. Add its address in Settings → Speech → Services, pass tts_url, or choose the system voice (native).")
+        }
         let first = try makeRoute(incoming)
         let second: any InterpreterRoute
         do { second = try makeRoute(outgoing) } catch { first.stop(); throw error }
@@ -115,7 +131,7 @@ final class BatonInterpreterHub {
         self.music = music
         self.focus = focus
         voiceEngine = engine
-        ttsURL = args["tts_url"] as? String ?? SpeechConfig.baseURL(for: .kokoro)
+        ttsURL = kokoroURL ?? ""
         lanes = ["incoming": Lane(device: incoming, route: first), "outgoing": Lane(device: outgoing, route: second)]
         first.onFailure = { [weak self] in self?.cancelLane("incoming") }
         second.onFailure = { [weak self] in self?.cancelLane("outgoing") }

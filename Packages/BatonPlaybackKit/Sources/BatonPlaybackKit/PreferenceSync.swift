@@ -2,8 +2,28 @@ import BatonSubsonicKit
 import BatonSubsonicModels
 import Foundation
 import OSLog
+import os
 
 private let syncLog = Logger(subsystem: "io.tonebox.baton", category: "PreferenceSync")
+
+/// NotificationCenter tokens can be removed on any thread. Own that cleanup here instead
+/// of an actor-isolated deinit, whose back-deployed runtime crashes on iOS 18.6 when released
+/// outside a Swift task (swiftlang/swift#85663). The lock keeps the leak counter synchronous.
+private final class PreferenceSyncObservationRegistration {
+    private static let count = OSAllocatedUnfairLock(initialState: 0)
+    static var liveCount: Int { count.withLock { $0 } }
+    private let token: NSObjectProtocol
+
+    init(_ token: NSObjectProtocol) {
+        self.token = token
+        Self.count.withLock { $0 += 1 }
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(token)
+        Self.count.withLock { $0 -= 1 }
+    }
+}
 
 /// Keeps the settings that belong to *you* in step across your devices.
 ///
@@ -81,6 +101,10 @@ public final class PreferenceSync {
         // fails either way, and with the value carried it starts working again the moment
         // that device is back on the network.
         "baton.agent.gatewayURL",
+        // The share server, for the same reason as the gateway's address: one server for all
+        // your devices, set once (specs/self-hosted-services-gating.md). An
+        // address, never a secret: the install secret stays in each device's Keychain.
+        "baton.share.serverURL",
         "baton.agent.speakReplies",
         // The Mac's half of the friend's setup. It wrote `baton.remote.nl.*` and read
         // nothing else, so for as long as sync has existed the four keys above were carried
@@ -347,7 +371,7 @@ public final class PreferenceSync {
     private let defaults: UserDefaults
     private let deviceName: String
     private let session: URLSession
-    private var observer: NSObjectProtocol?
+    private var observer: PreferenceSyncObservationRegistration?
     /// Last-seen values for the synced keys, so a change notification can be turned into
     /// "which keys moved".
     private var snapshot: [String: Any] = [:]
@@ -425,20 +449,19 @@ public final class PreferenceSync {
     /// anyone could write about the object's own behaviour can see it (S-F17). Counting the
     /// registrations is the only thing that can.
     ///
-    /// `@MainActor` like the rest of the class, so this is not a data race.
-    static private(set) var liveObservationCount = 0
+    /// The registration's lock also protects reads after deallocation on another thread.
+    static var liveObservationCount: Int { PreferenceSyncObservationRegistration.liveCount }
 
     public func startObservingChanges() {
         guard observer == nil else { return }
         snapshot = currentValues()
-        Self.liveObservationCount += 1
-        observer = NotificationCenter.default.addObserver(
+        observer = PreferenceSyncObservationRegistration(NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
             object: defaults,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.stampChangedKeys() }
-        }
+        })
     }
 
     /// Whether this instance is stamping local changes. A host that syncs without observing
@@ -446,27 +469,9 @@ public final class PreferenceSync {
     public var isObservingChanges: Bool { observer != nil }
 
     public func stopObservingChanges() {
-        if let observer {
-            NotificationCenter.default.removeObserver(observer)
-            Self.liveObservationCount -= 1
-        }
+        // Dropping the registration removes the token and decrements its counter exactly
+        // once, here or when PreferenceSync is released, without an actor-isolated deinit.
         observer = nil
-    }
-
-    /// The block observer outlives this object unless it is taken off, and the block captures
-    /// `self` weakly precisely so it can keep firing after this object is gone: it wakes, finds
-    /// `self` nil, and does nothing, forever, once per `UserDefaults` change for every
-    /// `PreferenceSync` ever built (S-F17). Nothing crashes, which is why nobody noticed.
-    ///
-    /// `deinit` rather than relying on `stopObservingChanges`, because a caller that forgets is
-    /// exactly the case this covers, and the object cannot be deinitialised while anything still
-    /// wants the observation.
-    /// `isolated deinit` so it runs on the main actor and can simply call the same method a
-    /// caller would. The alternative, reaching into the token from a nonisolated `deinit`, needs
-    /// an unchecked box around a value the rest of the class already holds safely, which is more
-    /// unsafety than the problem is worth.
-    isolated deinit {
-        stopObservingChanges()
     }
 
     /// The notification says *something* changed, never what — so diff against the last

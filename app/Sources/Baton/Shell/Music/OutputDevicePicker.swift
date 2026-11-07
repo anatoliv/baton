@@ -53,6 +53,8 @@ struct OutputDevicePicker: View {
     private func route(to device: AudioDeviceID?) -> Bool {
         let musicTook = bridge?.setOutputDevice(device) == true
         model.speech.setOutputDevice(device)
+        // The Sound Machine goes where the music goes.
+        MacSoundMachine.route(model.soundMachine, to: device)
         return musicTook
     }
 

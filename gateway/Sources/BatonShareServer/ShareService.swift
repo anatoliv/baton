@@ -393,6 +393,14 @@ public final class ShareService: @unchecked Sendable {
         return Sharer(digest: ShareHash.secretDigest(secret), id: ShareHash.sharerID(secret: secret))
     }
 
+    /// Owner decision O1 (`BATON_SHARE_ALLOWED_SHARERS`): nil when this sharer may make a new link
+    /// or extend one, otherwise the paused answer the apps already show as "Sharing is paused".
+    /// Reading, playing, reacting, listing and revoking never ask.
+    func allowlistDenial(sharerID: String) -> ShareResponse? {
+        guard let allowed = config.allowedSharers, !allowed.contains(sharerID) else { return nil }
+        return .error(503, "share_disabled", "Sharing is paused for now. Try again later.")
+    }
+
     private let unauthorized = ShareResponse.error(401, "unauthorized", "Missing or malformed install secret.")
     private let notFound = ShareResponse.error(404, "not_found", "No such share.")
 
@@ -413,6 +421,7 @@ public final class ShareService: @unchecked Sendable {
         guard config.enabled else {
             return .error(503, "share_disabled", "Sharing is paused for now. Try again later.")
         }
+        if let denial = allowlistDenial(sharerID: sharer.id) { return denial }
         let body: CreateShareRequest
         do {
             body = try JSONDecoder().decode(CreateShareRequest.self, from: request.body)
@@ -437,6 +446,7 @@ public final class ShareService: @unchecked Sendable {
     func createAuthorized(_ valid: CreateShareRequest, sharer: Sharer, who: ShareRequester, verified: Bool,
                           kind: String? = nil, gate: (() throws -> ShareResponse?)? = nil) throws -> ShareResponse {
         if let denial = try enforcementCreateDenial(sharer) { return denial }
+        if let denial = allowlistDenial(sharerID: sharer.id) { return denial }
         let now = self.now
         let dayStart = now - now % 86400
         let network = salt.hash(["network", who.network], now: now)
@@ -630,6 +640,7 @@ public final class ShareService: @unchecked Sendable {
         } catch {
             return .error(400, "invalid", "The request body is not a share change.")
         }
+        if body.extendBySeconds != nil, let denial = allowlistDenial(sharerID: sharer.id) { return denial }
         let now = self.now
         if let extend = body.extendBySeconds {
             guard (1 ... config.limits.maxExpirySeconds).contains(extend) else {

@@ -130,7 +130,7 @@ enum BatonMCPAppTools {
                 "share_id": ["type": "string", "description": "The share's id from shares_list."],
                 "confirm": confirmArg,
             ], required: ["share_id"]),
-            tool("share_mixtape", "Share 2 to 12 songs (up to 20 minutes) as one mixtape link a friend can play in a browser. Encrypted on this Mac and uploaded to Baton's share service; returns the link to send. Refuses until the owner has shared once from Baton itself. Without confirm:true it only says what it would do.", [
+            tool("share_mixtape", "Share 2 to 12 songs (up to 20 minutes) as one mixtape link a friend can play in a browser. Encrypted on this Mac and uploaded to the share server set up in Settings → About → Sharing (it refuses, uploading nothing, when none is set); returns the link to send. Refuses until the owner has shared once from Baton itself. Without confirm:true it only says what it would do.", [
                 "song_ids": ["type": "array", "items": ["type": "string"], "description": "The songs, in order."],
                 "title": ["type": "string", "description": "The mixtape's title."],
                 "note": ["type": "string", "description": "A short note shown with it, up to 280 characters."],
@@ -784,7 +784,10 @@ enum BatonMCPAppTools {
     }
 
     static func shareMixtape(_ args: [String: Any], _ music: MusicModel,
+                             isSetUp: Bool = SongSharing.shared.isSetUp,
                              hasSharedBefore: Bool = SongSharing.hasSharedBefore) async throws -> String {
+        // No share server, no request of any kind (specs/self-hosted-services-gating.md).
+        guard isSetUp else { throw BatonMCPToolError(message: SongSharing.notSetUpMessage) }
         guard hasSharedBefore else { throw BatonMCPToolError(message: SongSharing.consentRequiredMessage) }
         let ids = strings(args, "song_ids")
         guard (2...12).contains(ids.count), Set(ids).count == ids.count else {
@@ -793,7 +796,7 @@ enum BatonMCPAppTools {
         guard let title = string(args, "title") else { throw BatonMCPToolError(message: "Give the mixtape a `title`.") }
         let options = try SongSharing.toolOptions(args, from: BatonStorage.defaults.string(forKey: SongSharing.fromKey) ?? "")
         let songs = try await BatonMCPToolCatalog.songs(ids: ids)
-        let would = "Encrypt \(songs.count) songs (\(songs.map(\.displayLine).joined(separator: "; "))) on this Mac and upload them to Baton's share service as the mixtape \"\(title)\", for anyone with the link."
+        let would = "Encrypt \(songs.count) songs (\(songs.map(\.displayLine).joined(separator: "; "))) on this Mac and upload them to the share server set up in Settings → About → Sharing as the mixtape \"\(title)\", for anyone with the link."
         guard confirmed(args) else { return dryRun(would) }
         do {
             let record = try await SongSharing.shared.shareMixtape(songs, title: title, options: options)

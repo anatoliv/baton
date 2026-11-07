@@ -41,7 +41,8 @@ struct MacDeadEndTests {
         #expect(GoMenuCommands.sections.contains(.clippings))
         #expect(GoMenuCommands.sections.contains(.folders))
         #expect(GoMenuCommands.sections.contains(.books))
-        #expect(GoMenuCommands.sections.count == 15)
+        #expect(GoMenuCommands.sections.contains(.addedMusic))
+        #expect(GoMenuCommands.sections.count == 16)
     }
 
     /// The list has to be *derived*, not merely correct today.
@@ -179,9 +180,9 @@ struct MacDeadEndTests {
 
         #expect(!SpeechConfig.hasStoredHost(for: .kokoro))
         #expect(!SpeechConfig.hasStoredHost(for: .chatterbox))
-        // The placeholder is still handed out for anything that needs an address — the point
-        // is only that nobody asked for it.
-        #expect(SpeechConfig.kokoroBaseURL == "http://127.0.0.1:8880")
+        // Nothing stored is nothing to send to: the loopback address is placeholder text only
+        // (O3).
+        #expect(SpeechConfig.kokoroBaseURL == "")
 
         // A host somebody typed counts, even when it is the same address as the placeholder:
         // running Kokoro on this machine is the ordinary case, and a comparison against the

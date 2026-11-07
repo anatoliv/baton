@@ -32,15 +32,22 @@ final class SharedWithYouModel {
     private var lastTick: ContinuousClock.Instant?
     private var releaseAudioSession: (@MainActor () -> Void)?
     private var listening = SharedSongListening()
-    private let client: ShareReceiverClient
+    /// A test's client; otherwise one is made for each link, against the server that made it.
+    private let injected: ShareReceiverClient?
+    private var client: ShareReceiverClient?
     init(client: ShareReceiverClient? = nil) {
-        // Both inputs are locally constructed canonical or isolated-loopback bases.
-        self.client = client ?? ((try? ShareReceiverClient(base: SongSharing.defaultBase)) ?? (try! ShareReceiverClient()))
+        injected = client
+    }
+    private func require() throws -> ShareReceiverClient {
+        guard let client else { throw ShareReceiverClient.Failure.unavailable }
+        return client
     }
 
     func load(_ invitation: ShareInvitation) async {
         clear()
         self.invitation = invitation
+        // The link's own server (or, for a `baton://` link, the user's share server).
+        client = injected ?? SongSharing.receiveBase(for: invitation).flatMap { try? ShareReceiverClient(base: $0) }
         let token = generation
         state = .loading
         do {
@@ -51,14 +58,14 @@ final class SharedWithYouModel {
             #endif
             for attempt in 0..<15 {
                 try check(token)
-                let fetched = try await client.details(invitation, platform: platform, reportOpen: attempt == 0)
+                let fetched = try await require().details(invitation, platform: platform, reportOpen: attempt == 0)
                 try check(token)
                 details = fetched
                 metadata = fetched.metadata
                 if fetched.share.status == .ready {
                     state = .ready
                     if fetched.share.hasArt {
-                        let bytes = try? await client.artwork(invitation, encrypted: fetched.share.preview == nil)
+                        let bytes = try? await require().artwork(invitation, encrypted: fetched.share.preview == nil)
                         try check(token)
                         artwork = bytes
                     }
@@ -92,7 +99,7 @@ final class SharedWithYouModel {
         busy = true
         defer { if token == generation { busy = false } }
         do {
-            let bytes = try await client.audio(invitation, expectedBytes: details.share.audioBytes)
+            let bytes = try await require().audio(invitation, expectedBytes: details.share.audioBytes)
             try check(token)
             let prepared = try AVAudioPlayer(data: bytes)
             guard prepared.duration.isFinite, prepared.duration > 0,
@@ -161,7 +168,7 @@ final class SharedWithYouModel {
         if !success { state = .failed(.invalidData) }
     }
     private func send(_ events: [PlayerEvent.Kind], invitation: ShareInvitation) {
-        guard !events.isEmpty else { return }
+        guard !events.isEmpty, let client else { return }
         eventTasks.append(Task { [client] in
             for event in events {
                 guard !Task.isCancelled else { return }
@@ -175,7 +182,7 @@ final class SharedWithYouModel {
         busy = true
         defer { if token == generation { busy = false } }
         do {
-            try await client.react(invitation.id, reaction: ReactionRequest(emoji: emoji, name: name, reply: reply))
+            try await require().react(invitation.id, reaction: ReactionRequest(emoji: emoji, name: name, reply: reply))
             try check(token)
             reactionSent = true
         } catch is CancellationError { return }
@@ -196,7 +203,7 @@ final class SharedWithYouModel {
             try check(token)
             libraryResult = result
             if result.complete, let invitation {
-                await client.event(invitation.id, PlayerEvent(type: .foundInLibrary, found: !result.songs.isEmpty))
+                await client?.event(invitation.id, PlayerEvent(type: .foundInLibrary, found: !result.songs.isEmpty))
             }
         } catch is CancellationError { return }
         catch { guard token == generation else { return }; message = "Your library could not be searched. Check your connection and try again." }

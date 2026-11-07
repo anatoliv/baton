@@ -81,6 +81,75 @@ final class BookTransportTests: XCTestCase {
         XCTAssertNil(BookTransport.chapterTap(isCurrentChapter: false, isPlaying: false))
     }
 
+    func testTerminalPositionUpdateIsNotMistakenForAReplay() {
+        let record = ClippingLedger.DocumentRecord(documentID: "book", chapterIndex: 2, seconds: 100,
+            positionAt: Date(timeIntervalSince1970: 21), finished: true,
+            finishedAt: Date(timeIntervalSince1970: 20))
+        XCTAssertFalse(BookTransport.usesPlayhead(loadedChapter: 2, isPlaying: false, playhead: 98,
+                                                 record: record, lastChapter: (2, 100)))
+    }
+
+    private func progress(chapter: Int, seconds: Double) -> ClippingLedger.DocumentRecord {
+        .init(documentID: "book", chapterIndex: chapter, seconds: seconds)
+    }
+
+    func testPausedIntentionalReplayKeepsItsPositionAfterAnOlderFinish() {
+        let record = ClippingLedger.DocumentRecord(documentID: "book", chapterIndex: 0, seconds: 20,
+            positionAt: Date(timeIntervalSince1970: 30), finished: true,
+            finishedAt: Date(timeIntervalSince1970: 20))
+        XCTAssertTrue(BookTransport.usesPlayhead(loadedChapter: 0, isPlaying: false, playhead: 22,
+                                                record: record, lastChapter: (2, 100)))
+    }
+
+    func testAShortSingleChapterReplayCanPauseBeforeItsEnd() {
+        let record = ClippingLedger.DocumentRecord(documentID: "book", chapterIndex: 0, seconds: 20,
+            positionAt: Date(timeIntervalSince1970: 30), finished: true,
+            finishedAt: Date(timeIntervalSince1970: 20))
+        XCTAssertTrue(BookTransport.usesPlayhead(loadedChapter: 0, isPlaying: false, playhead: 22,
+                                                record: record, lastChapter: (0, 30)))
+        XCTAssertFalse(BookTransport.usesPlayhead(loadedChapter: 0, isPlaying: false, playhead: 22,
+                                                 record: record), "without lengths, keep the explicit finish")
+    }
+
+    func testFinishedRecordsWithoutClocksStillShowFinishedWhilePaused() {
+        let record = ClippingLedger.DocumentRecord(documentID: "book", chapterIndex: 2, seconds: 39,
+                                                   finished: true)
+        XCTAssertFalse(BookTransport.usesPlayhead(loadedChapter: 2, isPlaying: false, playhead: 37,
+                                                 record: record))
+    }
+
+    func testNewRemoteFinishWinsEvenNearThePausedPlayhead() {
+        let record = ClippingLedger.DocumentRecord(documentID: "book", chapterIndex: 2, seconds: 39,
+            positionAt: Date(timeIntervalSince1970: 20), finished: true,
+            finishedAt: Date(timeIntervalSince1970: 20))
+        XCTAssertFalse(BookTransport.usesPlayhead(loadedChapter: 2, isPlaying: false, playhead: 37,
+                                                 record: record))
+    }
+
+    func testPausedQueueYieldsToTheOtherDevicesChapterOrPosition() {
+        XCTAssertFalse(BookTransport.usesPlayhead(loadedChapter: 1, isPlaying: false, playhead: 9,
+                                                 record: progress(chapter: 2, seconds: 39)))
+        XCTAssertFalse(BookTransport.usesPlayhead(loadedChapter: 1, isPlaying: false, playhead: 9,
+                                                 record: progress(chapter: 1, seconds: 30)))
+        XCTAssertFalse(BookTransport.usesPlayhead(loadedChapter: 1, isPlaying: false, playhead: 30,
+                                                 record: progress(chapter: 1, seconds: 9)), "a deliberate rewind travels too")
+    }
+
+    func testOrdinaryPauseResumeKeepsTheExactPlayhead() {
+        XCTAssertTrue(BookTransport.usesPlayhead(loadedChapter: 1, isPlaying: false, playhead: 9,
+                                                record: progress(chapter: 1, seconds: 5)))
+        XCTAssertTrue(BookTransport.usesPlayhead(loadedChapter: 1, isPlaying: false, playhead: 10,
+                                                record: progress(chapter: 1, seconds: 5)))
+        XCTAssertTrue(BookTransport.usesPlayhead(loadedChapter: 0, isPlaying: false, playhead: 0, record: nil))
+    }
+
+    func testPlayingQueueKeepsItsPlayheadUntilPaused() {
+        XCTAssertTrue(BookTransport.usesPlayhead(loadedChapter: 1, isPlaying: true, playhead: 9,
+                                                record: progress(chapter: 2, seconds: 39)))
+        XCTAssertFalse(BookTransport.usesPlayhead(loadedChapter: nil, isPlaying: true, playhead: 9,
+                                                 record: progress(chapter: 2, seconds: 39)))
+    }
+
     // MARK: - Progress
 
     private let chapters: [(index: Int, seconds: Double)] = [(0, 1500), (1, 1320), (2, 1260)]

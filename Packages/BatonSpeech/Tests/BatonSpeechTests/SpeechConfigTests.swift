@@ -237,14 +237,16 @@ final class SpeechConfigTests: XCTestCase {
 
     // MARK: - Hosts and gates
 
-    /// A localhost placeholder is the right answer to "where do I send a request" and the
-    /// wrong one to "should a failure here read as broken". Settings greeted a fresh install
-    /// with two red failures for services nobody had set up.
-    func testAnUnsetHostHandsOutAPlaceholderButDoesNotCountAsStored() {
+    /// An address nobody entered is empty, not a localhost guess (O3,
+    /// `specs/self-hosted-services-gating.md`). The loopback addresses survive only as
+    /// placeholder text, so a fresh install has nothing to send a request to.
+    func testAnUnsetHostIsEmptyAndTheLoopbackIsOnlyAPlaceholder() {
         XCTAssertFalse(SpeechConfig.hasStoredHost(for: .kokoro))
         XCTAssertFalse(SpeechConfig.hasStoredHost(for: .chatterbox))
-        XCTAssertEqual(SpeechConfig.baseURL(for: .kokoro), "http://127.0.0.1:8880")
-        XCTAssertEqual(SpeechConfig.baseURL(for: .chatterbox), "http://127.0.0.1:8004")
+        XCTAssertEqual(SpeechConfig.baseURL(for: .kokoro), "")
+        XCTAssertEqual(SpeechConfig.baseURL(for: .chatterbox), "")
+        XCTAssertEqual(SpeechConfig.placeholder(for: .kokoro), "http://127.0.0.1:8880")
+        XCTAssertEqual(SpeechConfig.placeholder(for: .chatterbox), "http://127.0.0.1:8004")
 
         SpeechConfig.kokoroBaseURL = "http://127.0.0.1:8880"
         XCTAssertTrue(SpeechConfig.hasStoredHost(for: .kokoro),
@@ -270,14 +272,13 @@ final class SpeechConfigTests: XCTestCase {
         XCTAssertFalse(SpeechConfig.isTranscriptionConfigured, "enabled but unconfigured is not ready")
     }
 
-    /// Empty on iOS, where the phone is never the machine running Whisper: it shipped as a
-    /// saved-looking value that could only report itself unreachable.
-    func testTheWhisperHostDefaultIsPlatformScoped() {
-        #if os(iOS)
+    /// Empty on every platform (O3). It was empty on iOS already; the Mac read
+    /// `127.0.0.1:8001`, so a fresh Mac's Settings probed it and showed a failure.
+    func testTheWhisperHostIsEmptyUntilSomebodyEntersOne() {
         XCTAssertEqual(SpeechConfig.whisperBaseURL, "")
-        #else
-        XCTAssertEqual(SpeechConfig.whisperBaseURL, "http://127.0.0.1:8001")
-        #endif
+        XCTAssertEqual(SpeechConfig.whisperPlaceholder, "http://127.0.0.1:8001")
+        SpeechConfig.transcriptionEnabled = true
+        XCTAssertFalse(SpeechConfig.isTranscriptionConfigured, "switched on with no host is not set up")
     }
 
     func testTheWhisperModelFallsBackToTheOpenAICompatibleID() {
@@ -317,7 +318,7 @@ final class SpeechConfigTests: XCTestCase {
         XCTAssertEqual(SpeechConfig.kokoroBaseURL, "http://tts.example:8880")
 
         SpeechConfig.resetToDefaults(includeHosts: true)
-        XCTAssertEqual(SpeechConfig.kokoroBaseURL, "http://127.0.0.1:8880")
+        XCTAssertEqual(SpeechConfig.kokoroBaseURL, "", "cleared hosts are not set up, not a localhost guess")
         XCTAssertFalse(SpeechConfig.hasStoredHost(for: .kokoro))
     }
 

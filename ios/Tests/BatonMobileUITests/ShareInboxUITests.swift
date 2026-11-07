@@ -16,6 +16,10 @@ final class ShareInboxUITests: XCTestCase {
         app.launchEnvironment["baton.demoMode"] = "YES"
         app.launchEnvironment["uitestBypassBiometrics"] = "1"
         app.launchEnvironment["BATON_DEBUG_PREFERENCE_SYNC"] = "off"
+        // Synthetic configured Friend + upgrade state, with local content-free
+        // lifecycle observation. The installed failure remains a separate acceptance criterion.
+        app.launchEnvironment["uitestVerifiedAgent"] = "1"
+        app.launchEnvironment["BATON_DEBUG_IMPORT_LIFECYCLE"] = "1"
         // As if just updated, so What's New also wants the launch sheet: the two used to race
         // and the import screen lost.
         app.launchEnvironment["uitestWhatsNewUpgradedFrom"] = "0.1"

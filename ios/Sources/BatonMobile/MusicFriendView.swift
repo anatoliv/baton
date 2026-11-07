@@ -68,6 +68,7 @@ struct MusicFriendView: View {
                 // not move the composer, so the pill was drawn on top of it.
                 // Only while there is a pill: the pill's own bottom padding would otherwise lift
                 // the composer 6pt with nothing above it.
+                MobileSoundMachinePill(player: model.soundMachine)
                 if !AlarmPillState.all(model.alarms.center.store).isEmpty {
                     MobileAlarmPill(alarms: model.alarms)
                 }

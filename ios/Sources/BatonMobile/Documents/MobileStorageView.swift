@@ -105,7 +105,7 @@ struct MobileStorageView: View {
     private var homeServerSection: some View {
         Section {
             if !model.books.isConfigured {
-                Text("No Baton server is set up. Books are made on your Baton server, so set one up in Settings first.")
+                Text("No Baton server is set up. Books on this iPhone are made on a Baton server you run: set one up in Settings → Baton Server.")
                     .foregroundStyle(.secondary)
             } else if let listing {
                 if listing.books.isEmpty {

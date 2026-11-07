@@ -7,11 +7,14 @@ import UIKit
 /// floating above the tab bar (the phone-shaped answer to the Mac's bottom bar).
 struct RootTabView: View {
     let model: MobileModel
+    /// The tab in front, so a tapped "Chapter 1 is ready" can bring Library forward
+    /// It starts where the unselected `TabView` did, on its first tab.
+    @State private var selectedTab: RootTab
     @State private var showsFullPlayer = false
     @State private var showsWhatsNew = false
     /// When a pending document may take the launch sheet, and the watch that asks again until
     /// it has.
-    @State private var importPresentation = ImportPresentation()
+    @State private var importPresentation = PendingPresentation<LaunchItem>()
     @State private var importWatch: Task<Void, Never>?
     @State private var incomingShareSceneID = UUID()
     @Environment(\.scenePhase) private var scenePhase
@@ -42,16 +45,30 @@ struct RootTabView: View {
         }
     }
 
+    init(model: MobileModel) {
+        self.model = model
+        _selectedTab = State(initialValue: model.agentConfig.isReady ? .friend : .home)
+    }
+
+    enum RootTab: Hashable { case friend, home, albums, library, search }
+
     var body: some View {
         tabs
             // Alarm and Timer: the editor from any song's menu, and the Clock-style
             // ringing card when one goes off.
             .alarmSheetPresenter(model.alarms)
+            .soundMachineSheetPresenter(model.soundMachine)
             .alarmRingingOverlay(model.alarms)
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                if let url = activity.webpageURL { Task { await route(url) } }
+                if let url = activity.webpageURL {
+                    ImportLifecycleTrace.record(.webLinkReceived)
+                    Task { await route(url) }
+                }
             }
-            .onOpenURL { url in Task { await route(url) } }
+            .onOpenURL { url in
+                ImportLifecycleTrace.record(.linkReceived)
+                Task { await route(url) }
+            }
             #if DEBUG
             // Which deck is actually rendering, readable from a UI test.
             //
@@ -129,7 +146,11 @@ struct RootTabView: View {
             // The user's choice, defaulting to System — the same control the Mac now has,
             // reading the same key. The player sheet stays dark on its own.
             .batonAppearance(appearance)
-            .onAppear { paletteLoader.update(url: nowPlayingCoverURL) }
+            .onAppear {
+                ImportLifecycleTrace.record(.rootAppeared, generation: model.importGeneration)
+                paletteLoader.update(url: nowPlayingCoverURL)
+            }
+            .onDisappear { ImportLifecycleTrace.record(.rootDisappeared, generation: model.importGeneration) }
             .onChange(of: model.music.nowPlaying?.id) { _, _ in
                 paletteLoader.update(url: nowPlayingCoverURL)
                 // A change this soon after the friend put something on is someone reaching
@@ -154,14 +175,30 @@ struct RootTabView: View {
             }
     }
 
-    /// What the launch sheet shows: a document to import first, then What's New.
+    /// What waits for the launch sheet: a document to import, or Add Music, which
+    /// takes the sheet by the same rules so another sheet cannot swallow it.
+    enum LaunchItem: Equatable {
+        case document(URL)
+        case addMusic(AddMusicRequest)
+    }
+
+    /// A document first, then Add Music: one at a time, neither lost. An Add Music sheet already
+    /// on screen keeps it, so a document shared mid-upload waits instead of cancelling the upload.
+    private var pendingLaunchItem: LaunchItem? {
+        importPresentation.next(among: [model.pendingDocumentImport.map(LaunchItem.document),
+                                        model.addMusicRequest.map(LaunchItem.addMusic)].compactMap { $0 })
+    }
+
+    /// What the launch sheet shows: a document to import or Add Music first, then What's New.
     private enum LaunchSheet: Identifiable {
         case importDocument(URL)
+        case addMusic(AddMusicRequest)
         case whatsNew
 
         var id: String {
             switch self {
             case .importDocument(let url): "import:" + url.absoluteString
+            case .addMusic(let request): "add-music:" + request.id.uuidString
             case .whatsNew: "whats-new"
             }
         }
@@ -170,8 +207,9 @@ struct RootTabView: View {
     private var launchSheet: LaunchSheet? {
         // The import only once `ImportPresentation` has handed it over: asked for while another
         // sheet is up, UIKit drops it. Until then What's New waits too.
-        switch importPresentation.launchContent(pending: model.pendingDocumentImport, whatsNewWanted: showsWhatsNew) {
-        case .importDocument(let url): .importDocument(url)
+        switch importPresentation.launchContent(pending: pendingLaunchItem, whatsNewWanted: showsWhatsNew) {
+        case .importDocument(.document(let url)): .importDocument(url)
+        case .importDocument(.addMusic(let request)): .addMusic(request)
         case .whatsNew: .whatsNew
         case nil: nil
         }
@@ -184,14 +222,21 @@ struct RootTabView: View {
     private func launchSheetClosed() {
         // Only the person closing the import screen ends the import. A sheet the app took back
         // before it was seen leaves the document pending, to show again.
-        switch importPresentation.closed(pending: model.pendingDocumentImport, whatsNewWanted: showsWhatsNew) {
+        switch importPresentation.closed(pending: pendingLaunchItem, whatsNewWanted: showsWhatsNew) {
         case .endImport:
-            model.pendingDocumentImport = nil
+            ImportLifecycleTrace.record(.bindingEndImport, generation: model.importGeneration)
+            switch pendingLaunchItem {
+            case .addMusic: model.endAddMusic()
+            default: model.pendingDocumentImport = nil
+            }
         case .markWhatsNewShown:
+            ImportLifecycleTrace.record(.bindingMarkNotes, generation: model.importGeneration)
             showsWhatsNew = false
             WhatsNewView.markShown()
-        case .keepImport, .nothing:
-            break
+        case .keepImport:
+            ImportLifecycleTrace.record(.bindingKeepImport, generation: model.importGeneration)
+        case .nothing:
+            ImportLifecycleTrace.record(.bindingNothing, generation: model.importGeneration)
         }
     }
 
@@ -205,13 +250,17 @@ struct RootTabView: View {
     private func reconcileImport(launchSheetUp: Bool = false) {
         let root = Self.rootController()
         let presented = root?.presentedViewController
-        let situation = ImportPresentation.Situation(
-            pending: model.pendingDocumentImport,
+        let situation = PendingPresentation<LaunchItem>.Situation(
+            pending: pendingLaunchItem,
             isActive: UIApplication.shared.applicationState == .active,
             waitsForGate: model.showsSetup || model.handoff.offer != nil || model.linkFailure != nil,
             otherPresentationUp: presented != nil && !launchSheetUp && importPresentation.shown == nil,
             now: .now)
-        switch importPresentation.step(situation) {
+        let before = importPresentation
+        let step = importPresentation.step(situation)
+        ImportLifecycleTrace.reconcile(step, generation: model.importGeneration, situation: situation,
+                                       before: before, after: importPresentation)
+        switch step {
         case .idle:
             importWatch?.cancel()
             importWatch = nil
@@ -259,6 +308,12 @@ struct RootTabView: View {
         // A document from Files, Mail or the share sheet ("Open in Baton"): the import screen,
         // when the feature is on. Copied first, because the handed-over file is ours to read
         // only for a moment (M5.2).
+        // An audio file ("Open in Baton" from Files): Add Music, to the library or kept here
+        // (specs/add-music.md). Before documents, which take no audio.
+        if AddMusicSheet.isAudioFile(url) {
+            model.offerAddMusic(url)
+            return
+        }
         if url.isFileURL, MobileDocuments.isEnabled(), MobileDocuments.canImport(url) {
             do { model.offerImport(try MobileDocuments.stage(url)) } catch {
                 model.linkFailure = "The file could not be opened: \(error.localizedDescription)"
@@ -268,39 +323,43 @@ struct RootTabView: View {
         // A link this app does not claim is not a failure worth a message: it was never
         // ours, and something else on the phone may still handle it.
         // A whole-book link plays in the browser player only.
-        if BatonDeepLink.isBrowserOnlyShare(url) { await UIApplication.shared.open(url); return }
-        guard let link = BatonDeepLink(url: url) else { return }
+        if BatonDeepLink.isBrowserOnlyShare(url, shareServer: SongSharing.configuredServer()) { await UIApplication.shared.open(url); return }
+        guard let link = BatonDeepLink(url: url, shareServer: SongSharing.configuredServer()) else {
+            ImportLifecycleTrace.record(.linkIgnored)
+            return
+        }
+        ImportLifecycleTrace.record(.linkParsed)
         model.linkFailure = await model.open(link, incomingShareSceneID: incomingShareSceneID).message
     }
 
     private var tabs: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             // Only once a connection test has passed. A Friend tab that opens on
             // "configure me first" is a promise the app can't keep — and "configured"
             // isn't enough to promise it either, since a typo'd key is configured.
             if model.agentConfig.isReady {
-                Tab("Friend", systemImage: "sparkles") {
+                Tab("Friend", systemImage: "sparkles", value: RootTab.friend) {
                     // The Friend view stacks the alarm pill on its own composer.
                     MusicFriendView(model: model)
                 }
             }
             // Home leads: on a phone the question is almost always "what do I put on",
             // not "what do I own", and the album grid answers the second one.
-            Tab("Home", systemImage: "house") {
+            Tab("Home", systemImage: "house", value: RootTab.home) {
                 HomeView(model: model)
-                    .alarmPillInset(model.alarms)
+                    .alarmPillInset(model.alarms, model.soundMachine)
             }
-            Tab("Albums", systemImage: "square.stack") {
+            Tab("Albums", systemImage: "square.stack", value: RootTab.albums) {
                 AlbumsGridView(model: model)
-                    .alarmPillInset(model.alarms)
+                    .alarmPillInset(model.alarms, model.soundMachine)
             }
-            Tab("Library", systemImage: "books.vertical") {
+            Tab("Library", systemImage: "books.vertical", value: RootTab.library) {
                 LibraryView(model: model)
-                    .alarmPillInset(model.alarms)
+                    .alarmPillInset(model.alarms, model.soundMachine)
             }
-            Tab("Search", systemImage: "magnifyingglass") {
+            Tab("Search", systemImage: "magnifyingglass", value: RootTab.search) {
                 SearchView(model: model)
-                    .alarmPillInset(model.alarms)
+                    .alarmPillInset(model.alarms, model.soundMachine)
             }
             // Settings is deliberately not a tab.
             //
@@ -345,6 +404,20 @@ struct RootTabView: View {
             showsFullPlayer = true
         }
         .onChange(of: showsFullPlayer, initial: true) { _, up in model.fullPlayerIsUp = up }
+        // A tapped "Chapter 1 is ready": Library in front, with nothing of ours
+        // over it; `LibraryView` opens Books and the book. An import screen the person has not
+        // sent stays up, the books behind it.
+        .onChange(of: model.booksReveal, initial: true) { _, reveal in
+            guard reveal != nil else { return }
+            selectedTab = .library
+            showsFullPlayer = false
+            model.revealedAlbum = nil
+            model.revealedArtist = nil
+        }
+        // The Friend tab goes when its connection does; a selection left on it would show nothing.
+        .onChange(of: model.agentConfig.isReady) { _, ready in
+            if !ready, selectedTab == .friend { selectedTab = .home }
+        }
         .onChange(of: model.revealedAlbum) { _, album in
             if album != nil, showsFullPlayer { showsFullPlayer = false }
         }
@@ -389,7 +462,7 @@ struct RootTabView: View {
             // Once per version, and never on a fresh install — a new user needs
             // onboarding, not a changelog. Not over a document someone is importing either:
             // the notes wait for the next launch (the marker is left as it is).
-            if WhatsNewView.shouldShow, model.pendingDocumentImport == nil { showsWhatsNew = true }
+            if WhatsNewView.shouldShow, pendingLaunchItem == nil { showsWhatsNew = true }
         }
         // A document to import (handed over at launch, opened from Files, shared from another
         // app) takes the launch sheet from What's New, here or arriving later, and whatever else
@@ -397,6 +470,12 @@ struct RootTabView: View {
         .onChange(of: model.pendingDocumentImport, initial: true) { _, url in
             let whatsNewUp = showsWhatsNew
             if url != nil { showsWhatsNew = false }
+            reconcileImport(launchSheetUp: whatsNewUp)
+        }
+        // Add Music takes the same sheet, by the same rules.
+        .onChange(of: model.addMusicRequest) { _, request in
+            let whatsNewUp = showsWhatsNew
+            if request != nil { showsWhatsNew = false }
             reconcileImport(launchSheetUp: whatsNewUp)
         }
         // What's New and the import screen share one sheet. They were two: the
@@ -410,10 +489,15 @@ struct RootTabView: View {
             case .importDocument(let url):
                 // Closes this screen's own document only: a submit that finishes after Cancel, or
                 // after another document took the screen, must not close the next one.
-                DocumentImportScreen(url: url, model: model) { [generation = model.importGeneration] in
+                DocumentImportScreen(url: url, model: model, generation: model.importGeneration) { [generation = model.importGeneration] in
                     model.endImport(generation: generation)
                 }
-                    .onAppear { importPresentation.appeared(url) }
+                    .onAppear { importPresentation.appeared(.document(url)) }
+            case .addMusic(let request):
+                AddMusicSheet(flow: model.makeLibraryImportFlow(), initialFile: request.file) { song in
+                    model.music.play([song], source: .init(label: song.title, kind: .song))
+                }
+                .onAppear { importPresentation.appeared(.addMusic(request)) }
             case .whatsNew:
                 WhatsNewView()
             }
@@ -534,9 +618,12 @@ struct RootTabView: View {
 /// The alarm pill sits in each tab's own bottom inset, so it lands just above the mini player and
 /// the tab bar whichever way the OS draws them.
 private extension View {
-    func alarmPillInset(_ alarms: MobileAlarms) -> some View {
+    func alarmPillInset(_ alarms: MobileAlarms, _ soundMachine: SoundMachinePlayer) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            MobileAlarmPill(alarms: alarms)
+            VStack(spacing: 0) {
+                MobileSoundMachinePill(player: soundMachine)
+                MobileAlarmPill(alarms: alarms)
+            }
         }
     }
 }

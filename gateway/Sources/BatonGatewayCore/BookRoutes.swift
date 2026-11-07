@@ -42,6 +42,9 @@ public struct BookRoutes: Sendable {
     public let voices: VoiceListing?
     /// `POST /v1/books/complete`; nil answers 503.
     public let completion: BookCompletionRoute?
+    /// The book-ready push (specs/book-ready-push.md): a submission that names its device in
+    /// `X-Baton-Notify-Device` is watched, and that device is told when chapter 1 is stored.
+    public let push: BookPush?
 
     public static let maximumPreviewCharacters = 600
     /// The export is answered from memory like every response here (`httpResponse`'s known
@@ -50,8 +53,9 @@ public struct BookRoutes: Sendable {
 
     public init(renderer: BookRenderer?, store: BookStore, synthesizer: (any SpeechSynthesizing)?,
                 unavailableReason: String?, exporter: FFmpegMuxer? = nil, voices: VoiceListing? = nil,
-                completion: BookCompletionRoute? = nil) {
+                completion: BookCompletionRoute? = nil, push: BookPush? = nil) {
         self.renderer = renderer
+        self.push = push
         self.completion = completion
         self.voices = voices
         self.store = store
@@ -88,7 +92,7 @@ public struct BookRoutes: Sendable {
             Router.Route(methods: ["POST"], pattern: .exact("/v1/speech/preview"),
                          handler: { request, _ in await self.preview(request) }),
             Router.Route(methods: ["GET"], pattern: .exact("/v1/voices"), handler: { _, _ in await self.voiceList() }),
-        ]
+        ] + (push?.routes() ?? [])
     }
 
     // MARK: - Handlers
@@ -135,6 +139,7 @@ public struct BookRoutes: Sendable {
             return httpResponse(status: "200 OK", body: #"{"ok":true}"#)
         case ("DELETE", 1):
             if let renderer { await renderer.cancel(id) } else { store.remove(id) }
+            push?.store.removeWatch(jobID: id)
             return httpResponse(status: "200 OK", body: #"{"ok":true}"#)
         default:
             return notFound()
@@ -256,6 +261,19 @@ public struct BookRoutes: Sendable {
                     "the home server's space for books is full of unfinished books; finish or delete one first")
             }
         }
+        // Before the submission, so a chapter 1 made quickly cannot be stored before its watch.
+        // Only a device's own first send names it (specs/book-ready-push.md, decision 2). The
+        // device need not be registered yet: the phone asks for notification permission, and so
+        // gets its token, just after its first book is on its way.
+        // A send that names no device (Render Again, a corrected pronunciation, Change Voice, the
+        // Mac) withdraws any watch left for this job id: its chapter 1 is no news.
+        if let push {
+            if push.isOn, let device = request.header(BookPush.notifyHeader), BookPushStore.isDeviceID(device) {
+                push.store.watch(jobID: clean, deviceID: device)
+            } else {
+                push.store.removeWatch(jobID: clean)
+            }
+        }
         do {
             switch try await renderer.submit(book, id: clean) {
             case let .created(summary): return json(summary, status: "201 Created")
@@ -326,7 +344,8 @@ public struct BookRoutes: Sendable {
         let found = uploadedJob(id, number)
         guard case .found(var job, let index) = found else { return found.refusal }
         if case let .ready(_, _, _, sha) = job.chapters[index], sha == actual { return json(store.summary(of: job)) }
-        store.prune()
+        // A book retention removes takes anything still waiting to announce it.
+        for gone in store.prune() { push?.store.removeWatch(jobID: gone) }
         guard store.usedBytes + bytes <= store.maximumBytes else {
             return httpErrorResponse(status: "507 Insufficient Storage", message:
                 "the home server's space for books is full of unfinished books; finish or delete one first")

@@ -42,7 +42,11 @@ enum CrashReporting {
 
     /// Whether the user has opted in. Absent key means `false`.
     static var isEnabled: Bool {
-        BatonStorage.defaults.bool(forKey: enabledKey)
+        isEnabled(in: BatonStorage.defaults)
+    }
+
+    static func isEnabled(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: enabledKey)
     }
 
     /// The Settings toggle is disabled unless this exact artifact has a complete,

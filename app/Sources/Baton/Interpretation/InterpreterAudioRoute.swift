@@ -105,7 +105,13 @@ final class InterpreterAudioRoute: InterpreterRoute {
         engine.mainMixerNode.outputVolume = SpeechAudioPlayer.isMuted ? 0 : 1
         engine.prepare()
         try engine.start()
-        node.play()
+        // AVFAudio raises rather than returns when the device never renders, and a raise that
+        // unwinds through Swift corrupts the main thread's concurrency state (see ObjCException).
+        let node = node
+        if ObjCException.catching({ node.play() }) != nil {
+            engine.stop()
+            throw InterpreterRouteError.unavailable("The output device did not start. Select another output device.")
+        }
         configurationObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }

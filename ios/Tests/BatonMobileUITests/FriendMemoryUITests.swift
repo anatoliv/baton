@@ -66,7 +66,9 @@ final class FriendMemoryUITests: XCTestCase {
         XCTAssertTrue(log.isHittable, "the Friend log button must be visible")
         log.tap()
 
-        let header = app.staticTexts["What it remembers"]
+        // iOS 18 exposes section headers in uppercase; require the same words on both runtimes.
+        let header = app.staticTexts.matching(
+            NSPredicate(format: "label ==[c] %@", "What it remembers")).firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 15),
                       "the Friend Log has no memories section — the phone is back to showing corrections only")
 

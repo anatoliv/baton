@@ -53,9 +53,9 @@ final class ShareInboxTests: XCTestCase {
     }
 
     /// The extension cannot link BatonShareKit, so it keeps its own copy of the hosts; this is the
-    /// check that the two agree with what the app itself opens as a share.
+    /// privacy denylist also includes the retired host, whose old keys must never enter page storage.
     func testTheShareLinkRuleAgreesWithShareKit() throws {
-        XCTAssertEqual(PendingShareInbox.batonShareHosts, ShareLink.hosts)
+        XCTAssertEqual(PendingShareInbox.batonShareHosts, ShareLink.hosts.union(["baton.tonebox.io"]))
         let key = Base64URL.encode(Data(repeating: 7, count: ShareCrypto.keyLength))
         let id = Base64URL.encode(Data(repeating: 1, count: 16))
         for path in ["s", "m", "b"] {

@@ -154,6 +154,9 @@ public final class ClippingStore {
 
     private let directory: URL
     private let defaults: UserDefaults
+    /// Observation anchor for ledger readers. Preference sync writes defaults directly, so
+    /// reconciliation must publish book-only changes even when no clipping sidecar changes.
+    private var observedLedger: ClippingLedger
     private var loaded = false
     /// Whether clipping audio is kept out of backups: true on the iPhone, false on the Mac
     /// (`BackupExclusion`, DOC-24). An argument rather than a check at the call site so the
@@ -164,6 +167,7 @@ public final class ClippingStore {
                 excludesAudioFromBackup: Bool = BackupExclusion.appliesOnThisPlatform) {
         self.directory = directory ?? Self.defaultDirectory()
         self.defaults = defaults
+        self.observedLedger = ClippingLedger.decode(defaults.data(forKey: ClippingLedger.storageKey)) ?? .init()
         self.excludesAudioFromBackup = excludesAudioFromBackup
         try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
         // Audio already on disk from a build that set nothing is still in the backup. Marked at
@@ -602,7 +606,10 @@ public final class ClippingStore {
     /// `PreferenceSync` carries, and inventing a second transport for one file would mean two
     /// things that can disagree about the same fact.
     public var ledger: ClippingLedger {
-        get { ClippingLedger.decode(defaults.data(forKey: ClippingLedger.storageKey)) ?? .init() }
+        get {
+            _ = observedLedger
+            return ClippingLedger.decode(defaults.data(forKey: ClippingLedger.storageKey)) ?? .init()
+        }
         set {
             // An encode failure (a NaN position) returned nil, and setting nil removed the key:
             // every title, tombstone and book place gone in one write (C2-18). Keep what is there.
@@ -618,6 +625,7 @@ public final class ClippingStore {
                 defaults.set(stored, forKey: Self.unreadableLedgerKey)
             }
             defaults.set(data, forKey: key)
+            if observedLedger != newValue { observedLedger = newValue }
         }
     }
 
@@ -660,6 +668,7 @@ public final class ClippingStore {
     public func reconcileWithLedger() -> (renamed: Int, deleted: [String]) {
         loadIfNeeded()
         let ledger = self.ledger
+        if observedLedger != ledger { observedLedger = ledger }
         var renamed = 0
         var deleted: [String] = []
 

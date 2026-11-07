@@ -8,20 +8,24 @@ import BatonSubsonicKit
 /// building it.
 final class KeychainUnreadableTests: XCTestCase {
     private let account = "tonebox.tests.unreadable"
+    /// The legacy plaintext copies, in a throwaway suite. In this app-hosted target
+    /// `.standard` is the owner's real `io.tonebox.baton` domain.
+    private var legacy: UserDefaults!
 
     override func setUp() {
         super.setUp()
         NavidromeKeychain.inMemoryStore = [:]
         NavidromeKeychain.simulatedReadFailure = nil
         NavidromeKeychain.refusedAccounts = []
-        UserDefaults.standard.removeObject(forKey: account)
+        legacy = ThrowawayDefaults.make("keychain-unreadable")
+        NavidromeKeychain.legacyDefaults = legacy
     }
 
     override func tearDown() {
         NavidromeKeychain.inMemoryStore = nil
         NavidromeKeychain.simulatedReadFailure = nil
         NavidromeKeychain.refusedAccounts = []
-        UserDefaults.standard.removeObject(forKey: account)
+        NavidromeKeychain.legacyDefaults = BatonStorage.defaults
         super.tearDown()
     }
 
@@ -76,23 +80,23 @@ final class KeychainUnreadableTests: XCTestCase {
     /// regardless. Against a locked Keychain the write failed and the delete succeeded, so the
     /// only surviving copy of the password was destroyed by reading it.
     func testALegacyPlaintextSecretSurvivesAnUnreadableKeychain() {
-        UserDefaults.standard.set("legacy-password", forKey: account)
+        legacy.set("legacy-password", forKey: account)
         NavidromeKeychain.simulatedReadFailure = -25293
 
         XCTAssertEqual(NavidromeKeychain.secret(account: account), "legacy-password",
                        "the value is still usable — a lock costs a retry, not the password")
-        XCTAssertEqual(UserDefaults.standard.string(forKey: account), "legacy-password",
+        XCTAssertEqual(legacy.string(forKey: account), "legacy-password",
                        "and the only copy of it is still there")
     }
 
     /// The same guard, reached through a failing *write* rather than a failing read, so the
     /// two halves of the old bug are both covered.
     func testALegacyPlaintextSecretSurvivesARefusedWrite() {
-        UserDefaults.standard.set("legacy-password", forKey: account)
+        legacy.set("legacy-password", forKey: account)
         NavidromeKeychain.refusedAccounts = [account]
 
         XCTAssertEqual(NavidromeKeychain.secret(account: account), "legacy-password")
-        XCTAssertEqual(UserDefaults.standard.string(forKey: account), "legacy-password",
+        XCTAssertEqual(legacy.string(forKey: account), "legacy-password",
                        "nothing else holds it, so dropping it here would lose it outright")
     }
 
@@ -100,10 +104,10 @@ final class KeychainUnreadableTests: XCTestCase {
     /// plaintext copy still goes. Otherwise this fix would quietly leave passwords in
     /// UserDefaults forever, which is the thing the migration was written to end.
     func testASuccessfulMigrationStillDropsThePlaintextCopy() {
-        UserDefaults.standard.set("legacy-password", forKey: account)
+        legacy.set("legacy-password", forKey: account)
 
         XCTAssertEqual(NavidromeKeychain.secret(account: account), "legacy-password")
-        XCTAssertNil(UserDefaults.standard.string(forKey: account), "plaintext copy dropped")
+        XCTAssertNil(legacy.string(forKey: account), "plaintext copy dropped")
         XCTAssertEqual(NavidromeKeychain.secret(account: account), "legacy-password",
                        "and it reads back from the Keychain afterwards")
     }

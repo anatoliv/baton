@@ -142,6 +142,12 @@ final class AgentConfigTests: XCTestCase {
         XCTAssertFalse(config.isConfigured)
 
         config.gatewayURL = "https://baton.home.example"
+        XCTAssertFalse(config.isConfigured, "the Baton server refuses every request without its token")
+
+        config.gatewayToken = "   "
+        XCTAssertFalse(config.isConfigured, "whitespace is not a token")
+
+        config.gatewayToken = "synthetic-gateway-token"
         XCTAssertTrue(config.isConfigured)
     }
 
@@ -214,6 +220,7 @@ final class AgentConfigTests: XCTestCase {
         let config = makeConfig()
         config.route = .gateway
         config.gatewayURL = "http://127.0.0.1:59997"
+        config.gatewayToken = "synthetic-gateway-token"
         let model = MobileModel()
         let client = AgentClient(tools: AgentTools(model: model), player: model.music, config: config)
         URLProtocol.registerClass(SlowAgentGatewayProtocol.self)
@@ -234,6 +241,7 @@ final class AgentConfigTests: XCTestCase {
         let config = makeConfig()
         config.route = .gateway
         config.gatewayURL = "http://127.0.0.1:59997"
+        config.gatewayToken = "synthetic-gateway-token"
         let model = MobileModel()
         let client = AgentClient(tools: AgentTools(model: model), player: model.music, config: config)
         URLProtocol.registerClass(SlowAgentGatewayProtocol.self)
@@ -249,6 +257,7 @@ final class AgentConfigTests: XCTestCase {
         let config = makeConfig()
         config.route = .gateway
         config.gatewayURL = "http://127.0.0.1:59997"
+        config.gatewayToken = "synthetic-gateway-token"
         let model = MobileModel()
         let client = AgentClient(tools: AgentTools(model: model), player: model.music, config: config)
         URLProtocol.registerClass(SlowAgentGatewayProtocol.self)

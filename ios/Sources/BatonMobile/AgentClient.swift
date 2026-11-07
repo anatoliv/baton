@@ -359,7 +359,7 @@ final class AgentClient {
                 },
                 learned: learnedCorrections?()
             )
-            let text = outcome.choice?.rendered() ?? outcome.text
+            let text = outcome.choice?.rendered(includeCommands: true) ?? outcome.text
             remember(message, text)
             return Reply(text: text, toolCallsMade: outcome.toolsRun.count,
                          toolCalls: outcome.toolCalls,

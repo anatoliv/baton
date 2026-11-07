@@ -137,4 +137,80 @@ final class SpeechCompletionTests: XCTestCase {
         XCTAssertEqual(engine.queuedCount, 0, "the summary queued behind it never got its turn")
         XCTAssertEqual(duck.ends, duck.begins, "the music stayed ducked")
     }
+
+    /// The Mac 0.20.16 crash. With the graph running but the output device not rendering,
+    /// `AVAudioPlayerNode.play()` raises "player did not see an IO cycle." rather than returning.
+    /// The owner's logs show it raised inside the MCP speak tool's main-actor task; AppKit caught
+    /// it in the run loop, and about 150 ms later the next isolation check on the main thread (the
+    /// Go menu's body) crashed at 0x1e in `swift_task_isCurrentExecutor`, because the raise had
+    /// unwound past the job without Swift concurrency clearing its record of it.
+    ///
+    /// This test runs inside a main-actor job too, so before the fix the raise escaped through
+    /// it. After it, the raise is caught at the call, the clip ends as unplayable (session over,
+    /// duck released, queue drained), and an isolation check afterwards still works.
+    func testAPlayerThatRaisesOnPlayEndsTheSessionAndLeavesTheMainActorSound() async throws {
+        try XCTSkipIf(AudioOutputDevices.defaultOutputDeviceID() == 0,
+                      "no output device: the raise only happens once the graph is running")
+        SpeechAudioPlayer.playNodeOverride = { _ in
+            NSException(name: .internalInconsistencyException,
+                        reason: "player did not see an IO cycle.").raise()
+        }
+        defer { SpeechAudioPlayer.playNodeOverride = nil }
+
+        let engine = SpeechPlaybackEngine()
+        let duck = CountingDuck()
+        engine.ducking = duck
+        defer { engine.cancel() }
+        engine.play(.file(try BatonMCPSpeakTools.writeTemp(try toneWAV(seconds: 0.4))), text: "first")
+        engine.play(.file(try BatonMCPSpeakTools.writeTemp(try toneWAV(seconds: 0.4))), text: "second")
+
+        let deadline = Date().addingTimeInterval(3)
+        while engine.isSpeaking, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        XCTAssertFalse(engine.isSpeaking, "a clip whose player raised held the speaking session open")
+        XCTAssertEqual(engine.queuedCount, 0, "the summary queued behind it never got its turn")
+        XCTAssertEqual(duck.ends, duck.begins, "the music stayed ducked")
+        // The check the Go menu's body made when 0.20.16 crashed.
+        MainActor.assertIsolated("the main actor's executor record was left corrupt")
+        await Task.yield()
+        MainActor.assertIsolated("the main actor's executor record was left corrupt")
+    }
+
+    /// After the player raises, the engine must be stopped on the spot, so the next clip starts
+    /// it cold. Left running, it reported `isRunning` with a device that rendered nothing; on
+    /// Bluetooth the 25 s linger kept it, and the next clip reused it warm, skipped the warm-up
+    /// and raised again. Checked synchronously, before the linger's own teardown could run, so
+    /// it does not depend on the output being Bluetooth.
+    func testAPlayerThatRaisesStopsTheEngineSoTheNextClipStartsCold() throws {
+        try XCTSkipIf(AudioOutputDevices.defaultOutputDeviceID() == 0,
+                      "no output device: the raise only happens once the graph is running")
+        final class Starts { var count = 0 }
+        let starts = Starts()
+        SpeechAudioPlayer.startEngineOverride = { engine in
+            starts.count += 1
+            try engine.start()
+        }
+        SpeechAudioPlayer.playNodeOverride = { _ in
+            NSException(name: .internalInconsistencyException,
+                        reason: "player did not see an IO cycle.").raise()
+        }
+        defer {
+            SpeechAudioPlayer.startEngineOverride = nil
+            SpeechAudioPlayer.playNodeOverride = nil
+        }
+
+        let player = SpeechAudioPlayer()
+        defer { player.unload() }
+        try player.load(data: try toneWAV(seconds: 0.4))
+
+        player.play()
+        XCTAssertEqual(starts.count, 1, "the first clip should start the engine")
+        XCTAssertFalse(player.isEngineRunning, "a player that raised left the engine running, to be reused by the next clip")
+
+        player.play()
+        XCTAssertEqual(starts.count, 2, "the next clip reused the engine that was not rendering instead of starting it cold")
+        XCTAssertFalse(player.isEngineRunning)
+    }
 }

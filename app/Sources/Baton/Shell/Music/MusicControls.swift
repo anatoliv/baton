@@ -230,6 +230,9 @@ struct SleepTimerMenu: View {
             // Clock's other two, which start music rather than stop it.
             Divider()
             MacAlarmMenuItems(model: model, choice: nil)
+            // A steady sound that plays on after the music stops.
+            Divider()
+            MacSoundMachineMenuItems(model: model)
         } label: {
             Image(systemName: player.sleepTimerArmed ? "moon.fill" : "moon")
                 .font(font)

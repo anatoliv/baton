@@ -23,7 +23,9 @@ final class SharedMixtapeModel {
     var libraryResult: SharedSongFinder.Result?
     var finding = false
     var metadata: ShareMetadata? { manifest?.tracks.indices.contains(selectedIndex) == true ? manifest?.tracks[selectedIndex].metadata : nil }
-    private let client: ShareMixtapeReceiver
+    /// A test's receiver; otherwise one is made for each link, against the server that made it.
+    private let injected: ShareMixtapeReceiver?
+    private var client: ShareMixtapeReceiver?
     private var invitation: ShareInvitation?
     private var details: ShareMixtapeReceiver.Details?
     private var session: MixtapeSession?
@@ -46,14 +48,20 @@ final class SharedMixtapeModel {
     private let clock = ContinuousClock()
     private var lastTick: ContinuousClock.Instant?
     init(client: ShareMixtapeReceiver? = nil) {
-        self.client = client ?? ((try? ShareMixtapeReceiver(base: SongSharing.defaultBase)) ?? (try! ShareMixtapeReceiver()))
+        injected = client
+    }
+    private nonisolated static func require(_ client: ShareMixtapeReceiver?) throws -> ShareMixtapeReceiver {
+        guard let client else { throw ShareMixtapeReceiver.Failure.unavailable }
+        return client
     }
     func load(_ invitation: ShareInvitation) async {
         clear(); self.invitation = invitation
+        // The link's own server (or, for a `baton://` link, the user's share server).
+        client = injected ?? SongSharing.receiveBase(for: invitation).flatMap { try? ShareMixtapeReceiver(base: $0) }
         let token = generation
         do {
             for attempt in 0..<15 {
-                let request = Task { [client] in try await client.details(invitation) }
+                let request = Task { [client] in try await Self.require(client).details(invitation) }
                 detailsTask = request
                 let fetched = try await request.value
                 try check(token)
@@ -93,7 +101,7 @@ final class SharedMixtapeModel {
             if session == nil {
                 guard !admissionMayBeSpent else { needsAnotherPlay = true; return }
                 admissionMayBeSpent = true
-                let request = Task { [client] in try await client.admit(invitation, details: details) }
+                let request = Task { [client] in try await Self.require(client).admit(invitation, details: details) }
                 admissionTask = request
                 let admitted = try await request.value
                 try check(token, trackToken)
@@ -111,7 +119,7 @@ final class SharedMixtapeModel {
             // Cancellation and unknown delivery results remain charged conservatively.
             // A retry can ask for another allowance, but never admits one by itself.
             remainingBytes -= track.audioBytes
-            let request = Task { [client] in try await client.audio(invitation, details: details, trackID: track.id, session: session) }
+            let request = Task { [client] in try await Self.require(client).audio(invitation, details: details, trackID: track.id, session: session) }
             audioTask = request
             let audio = try await request.value
             try check(token, trackToken)
@@ -201,7 +209,7 @@ final class SharedMixtapeModel {
     }
     private func releaseSession() { let release = releaseAudioSession; releaseAudioSession = nil; release?() }
     private func send(_ events: [PlayerEvent.Kind]) {
-        guard let invitation, let session, !events.isEmpty else { return }
+        guard let invitation, let session, let client, !events.isEmpty else { return }
         eventTasks.append(Task { [client] in
             for event in events { guard !Task.isCancelled else { return }; await client.event(invitation.id, session: session, event: .init(type: event)) }
         })
@@ -211,7 +219,7 @@ final class SharedMixtapeModel {
         let token = generation; busy = true
         defer { if token == generation { busy = false } }
         do {
-            try await client.react(invitation.id, session: session, reaction: .init(emoji: emoji, name: name, reply: reply))
+            try await Self.require(client).react(invitation.id, session: session, reaction: .init(emoji: emoji, name: name, reply: reply))
             try check(token); reactionSent = true
         } catch is CancellationError { return }
         catch { guard token == generation else { return }; message = "Your reply could not be sent. Please try again." }
@@ -225,7 +233,7 @@ final class SharedMixtapeModel {
         do {
             let result = try await NavidromeConfig.makeClient().findSharedSong(title: metadata.title, artist: metadata.artist, recordingID: metadata.recordingID)
             try check(token, trackToken); libraryResult = result
-            if result.complete, let invitation, let session { await client.event(invitation.id, session: session, event: .init(type: .foundInLibrary, found: !result.songs.isEmpty)) }
+            if result.complete, let invitation, let session { await client?.event(invitation.id, session: session, event: .init(type: .foundInLibrary, found: !result.songs.isEmpty)) }
         } catch is CancellationError { return }
         catch { guard token == generation && trackToken == trackGeneration else { return }; message = "Your library could not be searched. Check your connection and try again." }
     }

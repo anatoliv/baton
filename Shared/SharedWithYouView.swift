@@ -23,43 +23,28 @@ struct SharedWithYouView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let metadata = model.metadata {
-                        artwork
-                        Text(metadata.title).font(.title.bold())
-                        if !metadata.artist.isEmpty { Text(metadata.artist).font(.title3) }
-                        if !metadata.album.isEmpty { Text(metadata.album).foregroundStyle(.secondary) }
-                        if !metadata.from.isEmpty { Text("Shared by \(metadata.from)") }
-                        if !metadata.note.isEmpty { Text(metadata.note) }
-                    }
-                    content
-                    if let message = model.message { Text(message).foregroundStyle(.secondary) }
-                    Button("Open in browser") { openURL(invitation.browserURL) }
-                        .accessibilityIdentifier("incomingShare.browser")
+        IncomingPlayerLayout(context: "Shared with you", title: model.metadata?.title ?? "Shared song",
+            artist: model.metadata?.artist, album: model.metadata?.album,
+            artwork: model.artwork, accentHex: model.metadata?.accent, close: close) {
+            content
+            if let message = model.message { Text(message).foregroundStyle(.secondary) }
+        } details: {
+            VStack(alignment: .leading, spacing: 16) {
+                if let metadata = model.metadata {
+                    if !metadata.from.isEmpty { Text("Shared by \(metadata.from)") }
+                    if !metadata.note.isEmpty { Text(metadata.note) }
                 }
-                .padding(24).frame(maxWidth: 540, alignment: .leading).frame(maxWidth: .infinity)
-            }
-            .navigationTitle("Shared with you")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) } }
-        }
+                if model.state == .ready { sharingActions }
+                if let browser = invitation.browserURL(fallback: SongSharing.configuredServer()) {
+                    Button("Open in browser") { openURL(browser) }.accessibilityIdentifier("incomingShare.browser")
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        } queue: { EmptyView() }
         .task(id: invitation) { await model.load(invitation) }
         .onChange(of: scenePhase) { _, phase in if phase != .active { action?.cancel(); action = nil; model.stop() } }
         .onChange(of: invitation) { _, _ in action?.cancel(); action = nil }
         .onDisappear { action?.cancel(); action = nil; model.clear(); name = ""; reply = "" }
         .accessibilityIdentifier("incomingShare.sheet")
-    }
-    @ViewBuilder private var artwork: some View {
-        if let data = model.artwork,
-           let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: 1024,
-                kCGImageSourceCreateThumbnailWithTransform: true
-           ] as CFDictionary) {
-            Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxHeight: 260)
-        }
     }
     @ViewBuilder private var content: some View {
         switch model.state {
@@ -71,15 +56,14 @@ struct SharedWithYouView: View {
             Text(failureText(failure)).accessibilityIdentifier("incomingShare.failure")
             if failure == .network || failure == .unavailable { retry }
         case .ready:
-            Button(model.isPlaying ? "Pause" : "Play") {
+            IncomingPlayerTimeline(position: model.position, duration: model.duration > 0 ? model.duration : Double(model.metadata?.durationSeconds ?? 0),
+                canSeek: model.duration > 0, identifier: "incomingShare", seek: model.seek)
+            IncomingPlayerTransport(isPlaying: model.isPlaying, busy: model.busy, disabled: false, identifier: "incomingShare") {
                 run { await model.togglePlayback(pauseLibrary: pauseLibrary, audioSession: audioSession) }
-            }.buttonStyle(.borderedProminent).disabled(model.busy)
-                .accessibilityIdentifier("incomingShare.play")
-            if model.duration > 0 {
-                Slider(value: Binding(get: { model.position }, set: { model.seek($0) }), in: 0...max(1, model.duration))
-                    .accessibilityLabel("Song position")
-                Text("\(Int(model.position)) / \(Int(model.duration)) seconds").font(.caption).monospacedDigit()
             }
+        }
+    }
+    @ViewBuilder private var sharingActions: some View {
             Button(model.finding ? "Searching your library…" : "Find in my library") {
                 run { await model.findInLibrary() }
             }.disabled(model.finding).accessibilityIdentifier("incomingShare.find")
@@ -101,14 +85,10 @@ struct SharedWithYouView: View {
             }
             if model.reactionSent { Text("Sent. Thank you!").accessibilityIdentifier("incomingShare.sent") }
             else if model.canReact {
-                Picker("Reaction", selection: $emoji) {
-                    ForEach(ShareLimits.reactions, id: \.self) { Text($0).tag($0) }
+                IncomingReactionForm(emoji: $emoji, name: $name, reply: $reply, busy: model.busy) {
+                    run { await model.react(emoji: emoji, name: name, reply: reply) }
                 }
-                TextField("Your name (optional)", text: $name)
-                TextField("Say something (optional)", text: $reply, axis: .vertical)
-                Button("Send") { run { await model.react(emoji: emoji, name: name, reply: reply) } }.disabled(model.busy)
             } else { Text("Listen for 30 seconds, or to the end, to send a reaction.").font(.caption).foregroundStyle(.secondary) }
-        }
     }
     private var retry: some View { Button("Try again") { run { await model.load(invitation) } } }
     private func run(_ operation: @escaping @MainActor () async -> Void) {

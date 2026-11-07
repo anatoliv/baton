@@ -12,9 +12,22 @@ public let speechLog = Logger(subsystem: "io.tonebox.baton", category: "Speech")
 public enum SpeechService {
     public struct SynthError: Error, LocalizedError, Sendable {
         public let message: String
+        /// No address is stored for the engine, so nothing was sent. Not a failure: callers
+        /// speak with the system voice, whatever the fallback switch says, because there is no
+        /// server to fall back *from* (O3, `specs/self-hosted-services-gating.md`).
+        public let isNotSetUp: Bool
         public var errorDescription: String? { message }
 
-        public init(message: String) { self.message = message }
+        public init(message: String, isNotSetUp: Bool = false) {
+            self.message = message
+            self.isNotSetUp = isNotSetUp
+        }
+
+        public static func notSetUp(_ engine: SpeechConfig.Engine) -> SynthError {
+            let name = engine == .kokoro ? "Kokoro" : "Chatterbox"
+            return SynthError(message: "\(name) isn't set up. Add its address in Settings → Speech → Services.",
+                              isNotSetUp: true)
+        }
     }
 
     /// Turn a transport failure into a message that says what to *do* about it.
@@ -63,6 +76,8 @@ public enum SpeechService {
     }
 
     public static func synthesize(text: String, voice: SpeechConfig.Voice, session: URLSession = .shared) async throws -> Data {
+        // Not set up means silent: no request, not a try-then-fall-back (gating rule 2).
+        guard SpeechConfig.hasStoredHost(for: voice.engine) else { throw SynthError.notSetUp(voice.engine) }
         let base = SpeechConfig.baseURL(for: voice.engine).trimmingCharacters(in: .whitespaces)
         guard var comps = URLComponents(string: base), comps.host != nil else {
             throw SynthError(message: "Invalid \(voice.engine.rawValue) TTS host \"\(base)\". Set it in Settings → Speech.")
@@ -138,6 +153,7 @@ public enum SpeechService {
     /// response shapes seen in the wild: Kokoro returns `{"voices":[{"id":…}]}`, Chatterbox
     /// returns `{"voices":["Emily.wav", …]}`. Returns the ids/names, sorted.
     public static func listVoices(engine: SpeechConfig.Engine, session: URLSession = .shared) async throws -> [String] {
+        guard SpeechConfig.hasStoredHost(for: engine) else { throw SynthError.notSetUp(engine) }
         let base = SpeechConfig.baseURL(for: engine).trimmingCharacters(in: .whitespaces)
         guard var comps = URLComponents(string: base), comps.host != nil else {
             throw SynthError(message: "Invalid \(engine.rawValue) TTS host \"\(base)\".")

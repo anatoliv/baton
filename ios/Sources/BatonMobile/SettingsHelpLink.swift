@@ -57,10 +57,12 @@ enum SettingsHelpTopic {
     static let documents = "listening-to-a-document"
     static let voices = "listening-to-a-document-voices-on-this-mac-or-on-your-baton-server"
     static let twoServers = HelpGuide.twoServersTopic
+    /// Settings → Sharing and the "needs a share server" sheet.
+    static let shareServer = ShareServerCopy.helpTopic
 
     static let all: [String] = [
         equalizer, soundQuality, queue, scrobbling,
         downloads, musicFriend, privacy, gettingConnected,
-        transcription, documents, voices, twoServers,
+        transcription, documents, voices, twoServers, shareServer,
     ]
 }

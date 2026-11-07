@@ -10,6 +10,8 @@ import SwiftUI
 /// Mirrors the grouped-`Form` + `LabeledContent` idiom of the other panes (`BatonPlaybackPane`,
 /// `BatonAboutPane`); persistence goes through the static `SpeechConfig` (UserDefaults).
 struct BatonSpeechPane: View {
+    static let servicesHelpTopic = "speaking-summaries-aloud"
+    static let transcriptionHelpTopic = "transcripts-and-summaries"
     @Environment(MusicModel.self) private var model
 
     @State private var kokoroHost = SpeechConfig.kokoroBaseURL
@@ -145,12 +147,14 @@ struct BatonSpeechPane: View {
                 alertBanner = SpeechConfig.alertWithBanner
                 allowAutoPlay = SpeechConfig.allowAutoPlay
                 bluetoothWarmup = SpeechConfig.bluetoothWarmup
+                transcriptionEnabled = SpeechConfig.transcriptionEnabled
+                whisperModel = SpeechConfig.whisperModel
                 loadVoiceRows()
                 loadRows()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Restores the default category → voice map, the fallback toggle, delivery preferences, and the voice engine for books. Your server addresses are kept.")
+            Text("Restores the default category → voice map, the fallback toggle, delivery preferences, and the voice engine for books, and sets Make books on back to Ask each time. It also clears the Agent voices list, turns Transcribe spoken tracks off, and resets the Whisper model, the Bluetooth head start and how long the speech engine stays ready. Your server addresses are kept.")
         }
     }
 
@@ -241,7 +245,7 @@ struct BatonSpeechPane: View {
                 }
             }
 
-            Text("Readings are not saved. They play once and do not appear in Spoken Summaries, and nothing watches your screen. Baton only ever reads what you ask it to, when you ask.")
+            Text("Readings are not saved, with three exceptions. File → Keep Reading in Clippings and File → Save Reading as Audio… keep one when you choose them. A reading you stop part-way is kept on its own, as the cleaned text you heard, so File → Resume Reading can carry on: up to \(UnfinishedReadings.maximumEntries), for \(Int(UnfinishedReadings.retention / 86_400)) days, and Forget Them Now clears them. Readings never appear in Spoken Summaries, and nothing watches your screen. Baton only ever reads what you ask it to, when you ask.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -324,11 +328,13 @@ struct BatonSpeechPane: View {
 
     private var hostsSection: some View {
         Section("Services") {
-            hostRow(name: "Kokoro", detail: "Preset voices · fast", text: $kokoroHost, engine: .kokoro) {
+            hostRow(name: "Kokoro", detail: "Preset voices · fast", text: $kokoroHost, engine: .kokoro,
+                    placeholder: SpeechConfig.kokoroPlaceholder) {
                 SpeechConfig.kokoroBaseURL = kokoroHost.trimmingCharacters(in: .whitespaces)
             }
             errorRow(for: .kokoro)
-            hostRow(name: "Chatterbox", detail: "Premium · voice cloning", text: $chatterboxHost, engine: .chatterbox) {
+            hostRow(name: "Chatterbox", detail: "Premium · voice cloning", text: $chatterboxHost, engine: .chatterbox,
+                    placeholder: SpeechConfig.chatterboxPlaceholder) {
                 SpeechConfig.chatterboxBaseURL = chatterboxHost.trimmingCharacters(in: .whitespaces)
             }
             errorRow(for: .chatterbox)
@@ -339,6 +345,7 @@ struct BatonSpeechPane: View {
                 .onChange(of: fallbackEnabled) { _, on in SpeechConfig.fallbackEnabled = on }
             Text("If a server is unreachable, speak the summary with the built-in macOS voice (`AVSpeechSynthesizer`) so it's never silently dropped.")
                 .font(.callout).foregroundStyle(.secondary)
+            HelpTopicButton(topicSlug: Self.servicesHelpTopic, label: "Set up speech services")
         }
     }
 
@@ -371,7 +378,7 @@ struct BatonSpeechPane: View {
 
             LabeledContent("Whisper host") {
                 HStack(spacing: 8) {
-                    TextField(text: $whisperHost, prompt: Text("http://host:port")) { EmptyView() }
+                    TextField(text: $whisperHost, prompt: Text(SpeechConfig.whisperPlaceholder)) { EmptyView() }
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .frame(minWidth: 200)
@@ -406,6 +413,7 @@ struct BatonSpeechPane: View {
                 Text(detail).font(.callout).foregroundStyle(.secondary)
             }
             failureRow(whisperStatus)
+            HelpTopicButton(topicSlug: Self.transcriptionHelpTopic, label: "Set up transcription")
         }
     }
 
@@ -452,10 +460,13 @@ struct BatonSpeechPane: View {
         }
     }
 
-    private func hostRow(name: String, detail: String, text: Binding<String>, engine: SpeechConfig.Engine, commit: @escaping () -> Void) -> some View {
+    /// `placeholder` is where the server listens when it runs on this Mac. It is only ever the
+    /// field's prompt: an empty field is "not set up" and nothing is sent (O3).
+    private func hostRow(name: String, detail: String, text: Binding<String>, engine: SpeechConfig.Engine,
+                         placeholder: String, commit: @escaping () -> Void) -> some View {
         LabeledContent {
             HStack(spacing: 8) {
-                TextField(text: text, prompt: Text("http://host:port")) { EmptyView() }
+                TextField(text: text, prompt: Text(placeholder)) { EmptyView() }
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .frame(minWidth: 200)

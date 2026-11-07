@@ -25,7 +25,7 @@ final class SongSharingLedgerSaveTests: XCTestCase {
 
     func testASavedRecordSaysSoAndIsOnDisk() throws {
         let url = root.appendingPathComponent("SongShares.json")
-        XCTAssertTrue(SongSharing(ledgerURL: url, base: ShareLink.defaultBase).addSaved(record()))
+        XCTAssertTrue(SongSharing(ledgerURL: url, base: URL(string: "https://share.example")!).addSaved(record()))
         XCTAssertEqual(ShareLedger.load(from: url).records.map(\.id), ["abcdefghijklmnopqrstuv"])
     }
 
@@ -33,7 +33,7 @@ final class SongSharingLedgerSaveTests: XCTestCase {
         // The ledger's folder is a file, so nothing can be written there.
         let blocker = root.appendingPathComponent("not-a-folder")
         try Data("x".utf8).write(to: blocker)
-        let sharing = SongSharing(ledgerURL: blocker.appendingPathComponent("SongShares.json"), base: ShareLink.defaultBase)
+        let sharing = SongSharing(ledgerURL: blocker.appendingPathComponent("SongShares.json"), base: URL(string: "https://share.example")!)
         XCTAssertFalse(sharing.addSaved(record()), "a ledger that never reached disk must not release the staging folder")
     }
 }

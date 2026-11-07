@@ -74,7 +74,7 @@ public struct ShareClient: Sendable {
     public let secret: String
     let session: URLSession
 
-    public init(base: URL = ShareLink.defaultBase, secret: String, session: URLSession = .shared) {
+    public init(base: URL, secret: String, session: URLSession = .shared) {
         self.base = base
         self.secret = secret
         self.session = session

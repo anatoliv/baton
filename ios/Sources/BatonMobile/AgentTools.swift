@@ -10,10 +10,13 @@ import Foundation
 final class AgentTools: RemoteToolSurface {
     private let model: MobileModel
     private let canShare: @MainActor () -> Bool
+    private let isSetUp: @MainActor () -> Bool
 
-    init(model: MobileModel, canShare: @escaping @MainActor () -> Bool = { SongSharing.hasSharedBefore }) {
+    init(model: MobileModel, canShare: @escaping @MainActor () -> Bool = { SongSharing.hasSharedBefore },
+         isSetUp: @escaping @MainActor () -> Bool = { SongSharing.shared.isSetUp }) {
         self.model = model
         self.canShare = canShare
+        self.isSetUp = isSetUp
     }
 
     static let systemPrompt = """
@@ -90,7 +93,7 @@ final class AgentTools: RemoteToolSurface {
         ],
         [
             "name": "music_share",
-            "description": "Create a link a friend outside the home network can open to play one song in a browser, with no app and no account. The song is encrypted on this iPhone and uploaded to Baton's share service; the key is in the link. Returns the link to send. Without query, shares the currently-playing track. Refuses until the owner has shared a song once from Baton itself, so they have seen where a shared song goes. \(ShareToolHandoff.agentInstructions)",
+            "description": "Create a link a friend outside the home network can open to play one song in a browser, with no app and no account. The song is encrypted on this iPhone and uploaded to the share server set up in \(ShareServerLocation.path) (it refuses, uploading nothing, when none is set); the key is in the link. Returns the link to send. Without query, shares the currently-playing track. Refuses until the owner has shared a song once from Baton itself, so they have seen where a shared song goes. \(ShareToolHandoff.agentInstructions)",
             "inputSchema": [
                 "type": "object",
                 "properties": [
@@ -195,6 +198,8 @@ final class AgentTools: RemoteToolSurface {
     }
 
     private func musicShare(_ args: [String: Any]) async throws -> String {
+        // No share server, no request of any kind (specs/self-hosted-services-gating.md).
+        guard isSetUp() else { throw ShareToolError(message: SongSharing.notSetUpMessage) }
         guard canShare() else {
             throw ShareToolError(message: SongSharing.consentRequiredMessage)
         }
@@ -213,7 +218,7 @@ final class AgentTools: RemoteToolSurface {
         }
         do {
             let record = try await SongSharing.shared.share(song, options: options,
-                coverArtURL: song.coverArtID.flatMap { model.musicLibrary.coverArtURL(id: $0, size: 600) })
+                coverArtURL: SongSharing.artworkURL(for: song) { id, size in model.musicLibrary.coverArtURL(id: id, size: size) })
             let result = ShareToolHandoff.result(
                 link: record.link, title: record.title, artist: record.artist,
                 expiresAt: record.expiresAt, recipient: try ShareToolHandoff.recipient(from: args))

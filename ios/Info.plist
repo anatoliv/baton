@@ -6,6 +6,8 @@
 	<array>
 		<string>io.tonebox.baton.books.refresh</string>
 	</array>
+	<key>BatonImportDiagnostics</key>
+	<string>$(BATON_IMPORT_DIAGNOSTICS)</string>
 	<key>BatonInternalDiagnostics</key>
 	<string>$(BATON_INTERNAL_DIAGNOSTICS)</string>
 	<key>BatonSourceCommit</key>
@@ -30,6 +32,24 @@
 				<string>public.html</string>
 				<string>public.plain-text</string>
 				<string>net.daringfireball.markdown</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Audio</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.mp3</string>
+				<string>com.apple.m4a-audio</string>
+				<string>public.aac-audio</string>
+				<string>org.xiph.flac</string>
+				<string>org.xiph.ogg-audio</string>
+				<string>com.microsoft.waveform-audio</string>
+				<string>public.aiff-audio</string>
 			</array>
 		</dict>
 	</array>
@@ -110,6 +130,7 @@
 	<array>
 		<string>audio</string>
 		<string>fetch</string>
+		<string>remote-notification</string>
 	</array>
 </dict>
 </plist>

@@ -209,6 +209,7 @@ struct FullScreenNowPlaying: View {
                 }
                 sleepTimerMenu
                 MacAlarmClockButton(font: .title3, tint: .secondary)
+                MacSoundMachineButton(font: .title3, tint: .secondary)
                 Button { showRemovalConfirm = true } label: {
                     Image(systemName: "xmark.bin").font(.title3)
                 }

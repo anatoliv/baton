@@ -493,7 +493,7 @@ extension ShareClient {
     }
 
     private func bookRequest(_ method: String, _ path: String) throws -> URLRequest {
-        // The recipient's vetted origin policy: the public service, or a loopback probe service.
+        // The vetted origin policy: the user's HTTPS share server, or a loopback probe service.
         _ = try ShareReceiverClient(base: base)
         guard let url = URL(string: path, relativeTo: base)?.absoluteURL, Self.sameBookOrigin(url, base),
               url.query == nil, url.fragment == nil else { throw Failure.unexpected(0) }

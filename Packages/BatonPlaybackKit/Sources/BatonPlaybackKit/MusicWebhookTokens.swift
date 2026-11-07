@@ -7,9 +7,10 @@ import BatonSubsonicKit
 ///
 /// Each item type exposes the metadata that makes sense for it; a template's unknown tokens are
 /// stripped, so an action written for one type run on another just fills what it can. Only songs
-/// carry audio URLs, and those (`{streamUrl}` / `{downloadUrl}`) embed Subsonic credentials — they
-/// are produced here but only *sent* when the action's `allowCredentialedURLs` is on, enforced in
-/// `WebhookActionStore.run`.
+/// carry server URLs, and those (`{streamUrl}`, `{downloadUrl}` and the signed `{coverUrl}`) embed
+/// Subsonic credentials. They are produced here but only *sent* when the action's
+/// `allowCredentialedURLs` is on, enforced in `WebhookActionStore.run`, which gates every token
+/// marked `credentialed` below.
 public enum MusicWebhookTokens {
     // MARK: - Reference (shown in the editor)
 

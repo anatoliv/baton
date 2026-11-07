@@ -22,13 +22,13 @@
 <meta name="color-scheme" content="light dark">
 <title>{{DOC_TITLE}}</title>{{OG_TAGS}}
 <link rel="icon" href="/b/_/icon.svg?v={{V}}"><link rel="stylesheet" href="/b/_/collection.css?v={{V}}">
-<script type="module" src="/b/_/collection.mjs?v={{V}}"></script></head>
+<script type="module" src="/b/_/collection.mjs?v={{V}}"></script><link rel="stylesheet" href="/b/_/receiver.css?v={{V}}"></head>
 <body data-state="{{STATE}}"><script type="application/json" id="collection-data">{{DATA}}</script>
 <main>
 <header class="head">
 <div id="cover" class="cover" aria-hidden="true"><svg class="glyph" viewBox="0 0 24 24" focusable="false"><path d="M9 17.5V6.2a1 1 0 0 1 .8-1l8-1.6a1 1 0 0 1 1.2 1V15.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg><img id="art" alt="" hidden></div>
 <div class="head-text"><p id="kind" class="kicker">Baton</p><h1 id="title">{{HEADLINE}}</h1><p id="byline">{{SUBLINE}}</p>
-<p id="from" hidden></p><p id="note" hidden></p>
+
 <p id="chips" class="chips" hidden><span id="length" class="chip"></span><span id="ends" class="chip" hidden></span><span id="listeners" class="chip" hidden></span></p></div>
 </header>
 <p id="status" role="status" aria-live="polite"></p>
@@ -49,6 +49,6 @@
 </div>
 <ol id="tracks" class="tracks" aria-label="Songs"></ol>
 <div id="reactions" class="reactions" role="group" aria-labelledby="react-label"><span id="react-label" class="react-label">React</span><span id="reaction-status" class="react-status" role="status"></span></div>
-</section><noscript><p class="noscript">JavaScript is needed to unlock and listen to this music.</p></noscript>
+</section><div class="share-note"><p id="from" hidden></p><p id="note" hidden></p></div><noscript><p class="noscript">JavaScript is needed to unlock and listen to this music.</p></noscript>
 <footer><span class="listen-note">Starting to listen uses one of this link’s listeners, for as long as the link lasts. </span>Made with <a href="https://batonmusic.app">Baton</a></footer>
 </main></body></html>

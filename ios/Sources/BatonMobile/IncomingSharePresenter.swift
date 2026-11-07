@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 /// One scene-bound owner presents above nested SwiftUI sheets without dismissing their drafts.
-private struct IncomingSharePresenter: UIViewControllerRepresentable {
+struct IncomingSharePresenter: UIViewControllerRepresentable {
     let model: MobileModel
     let pauseLibrary: () -> Void
     let playLibrary: (NavidromeSong) -> Void
@@ -65,13 +65,25 @@ private struct IncomingSharePresenter: UIViewControllerRepresentable {
         private var colorScheme: ColorScheme = .dark
         private var pause: () -> Void = {}
         private var play: (NavidromeSong) -> Void = { _ in }
+        private let openBrowser: @MainActor (URL) -> Void
 
-        init(model: MobileModel) { self.model = model }
+        init(model: MobileModel, openBrowser: @escaping @MainActor (URL) -> Void = { url in
+            UIApplication.shared.open(url, options: [:]) { accepted in
+                ImportLifecycleTrace.record(accepted ? .shareBrowserAccepted : .shareBrowserRejected)
+            }
+        }) {
+            self.model = model
+            self.openBrowser = openBrowser
+        }
         func attach(_ candidate: UIWindow?) {
             // A fullScreenCover may detach the anchor; retain only the original weak window.
             guard !tornDown else { return }
             if let candidate {
-                if let window, window !== candidate { return }
+                if let window, window !== candidate {
+                    ImportLifecycleTrace.record(.shareWindowMismatch)
+                    return
+                }
+                if window == nil { ImportLifecycleTrace.record(.shareWindowAttached) }
                 window = candidate
             }
             drive()
@@ -83,6 +95,13 @@ private struct IncomingSharePresenter: UIViewControllerRepresentable {
             self.pause = pause; self.play = play
             active = phase == .active
             state.receive(invitation, token: generation)
+            var traceFlags: ImportLifecycleTrace.Flags = []
+            if invitation != nil { traceFlags.insert(.pending) }
+            if model.incomingShare != nil { traceFlags.insert(.sourcePending) }
+            if active { traceFlags.insert(.active) }
+            if window != nil { traceFlags.insert(.windowAttached) }
+            if host != nil { traceFlags.insert(.shown) }
+            ImportLifecycleTrace.record(.sharePresenterUpdated, flags: traceFlags)
             if state.request == nil || state.needsPrivateContentClear(sourceToken: model.incomingShareGeneration) {
                 // Supersession clears old decrypted content/audio before an inactive scene,
                 // stable alert or transition can defer the replacement presentation.
@@ -112,7 +131,18 @@ private struct IncomingSharePresenter: UIViewControllerRepresentable {
                     guard let self, self.isCurrent(token) else { return }; self.play(song)
                 }, close: { [weak self] in self?.close(token) })
                 .id(token).defaultAppStorage(BatonStorage.defaults)
-                .environment(\.scenePhase, phase).environment(\.colorScheme, colorScheme))
+                .environment(\.scenePhase, phase).environment(\.colorScheme, colorScheme)
+                .environment(\.openURL, browserAction(for: token)))
+        }
+        /// Use UIKit's system opener; a forwarded SwiftUI action can silently do nothing on device.
+        /// Retired private content cannot open a URL after another invitation replaces it.
+        func browserAction(for token: UUID) -> OpenURLAction {
+            OpenURLAction { [weak self] url in
+                guard let self, self.isCurrent(token) else { return .discarded }
+                ImportLifecycleTrace.record(.shareBrowserRequested)
+                self.openBrowser(url)
+                return .handled
+            }
         }
         private func isCurrent(_ token: UUID) -> Bool {
             state.isCurrent(token, sourceToken: model.incomingShareGeneration)
@@ -131,7 +161,15 @@ private struct IncomingSharePresenter: UIViewControllerRepresentable {
             return controller
         }
         private func drive() {
-            guard !tornDown, active, let top = topmost() else { stopObserving(); return }
+            guard !tornDown, active else { stopObserving(); return }
+            // A cold URL can arrive before the active scene's root is attached. UIKit
+            // refuses that presentation without calling completion; consuming the request
+            // then leaves it stuck in .presenting. Retain it until ordinary window events
+            // make this exact presenter ready, using the existing passive observer.
+            guard let top = topmost(), top.viewIfLoaded?.window === window else {
+                if state.request != nil { observeEvents() } else { stopObserving() }
+                return
+            }
             // Transition completion owns retries; stable alerts legitimately wait for user input.
             if let transition = top.transitionCoordinator, transition.isAnimated {
                 let identity = ObjectIdentifier(transition as AnyObject)
@@ -158,6 +196,7 @@ private struct IncomingSharePresenter: UIViewControllerRepresentable {
                 stopObserving()
                 switch action {
                 case let .present(request):
+                    ImportLifecycleTrace.record(.sharePresentationStarted)
                     let token = request.token
                     let incoming = IncomingHost(rootView: content(request))
                     incoming.modalPresentationStyle = .overFullScreen
@@ -169,6 +208,7 @@ private struct IncomingSharePresenter: UIViewControllerRepresentable {
                     host = incoming
                     top.present(incoming, animated: true) { [weak self, weak incoming] in
                         guard let self, self.host === incoming else { return }
+                        ImportLifecycleTrace.record(.sharePresentationCompleted)
                         self.state.presented(token); self.drive()
                     }
                 case let .replace(request):
@@ -190,6 +230,7 @@ private struct IncomingSharePresenter: UIViewControllerRepresentable {
         private func didDismiss(_ token: UUID) {
             guard state.phase == .presenting(token) || state.phase == .visible(token)
                 || state.phase == .dismissing(token) else { return }
+            ImportLifecycleTrace.record(.shareDismissed)
             // A late callback from the previous request cannot clear its replacement.
             if state.close(token), model.incomingShareGeneration == token { model.incomingShare = nil }
             state.dismissed(token)
@@ -212,6 +253,7 @@ private struct IncomingSharePresenter: UIViewControllerRepresentable {
         }
         func tearDown() {
             guard !tornDown else { return }
+            ImportLifecycleTrace.record(.sharePresenterTornDown)
             tornDown = true; stopObserving(); waitingTransition = nil
             if let request = state.request, model.incomingShareGeneration == request.token { model.incomingShare = nil }
             state.clear()

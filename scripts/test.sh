@@ -1021,6 +1021,80 @@ if [ -n "$bare_app_hits" ]; then
   red "  Use XCUIApplication.batonUnderTest(), which sets BATON_DEBUG_PREFERENCE_SYNC=off."
   lint_fail=1
 fi
+# A test hosted in Baton.app writes the owner's real preferences. In BatonTests the
+# host is the Debug Baton.app, whose bundle id is io.tonebox.baton, so `.standard` there IS
+# the owner's ~/Library/Preferences/io.tonebox.baton.plist. On 2026-10-22 a CLEAN gate wrote
+# and then cleared `baton.music.offlineMode` in it (StreamingPlaybackControllerTests), and
+# other suites set a download folder, planted legacy tokens and removed the owner's keys.
+# A test uses a ThrowawayDefaults suite through the type's seam instead. Reads of `.standard`
+# stay allowed (a test may check that something did NOT write it). Flagged:
+#   - `UserDefaults.standard` / `standardUserDefaults` used other than as a direct read,
+#     which covers set/removeObject/removePersistentDomain and binding it to a variable;
+#   - a `…defaults: .standard` argument, which hands the real domain to production code;
+#   - `@AppStorage(` without `store:`; any `CFPreferencesSet…`; a suite named io.tonebox.baton;
+#   - `defaults write|delete|import io.tonebox.baton` in a test.
+# `BATON_PREFS_LINT_SRC` lets `scripts/test-lints.sh` point this at a planted tree.
+PREFS_LINT_SRC="${BATON_PREFS_LINT_SRC:-app/Tests/BatonTests}"
+prefs_lint_hits="$(python3 - "$PREFS_LINT_SRC" <<'PYEOF'
+import os, re, sys
+root = sys.argv[1]
+if not os.path.isdir(root):
+    print(f"{root}: not a directory, so nothing was checked")
+    sys.exit(0)
+std = re.compile(r'\b(?:UserDefaults\.standard|NSUserDefaults\.standardUserDefaults(?:\(\))?|\.standardUserDefaults(?:\(\))?)')
+read = re.compile(r'\s*\.(?:bool|string|integer|double|float|object|array|dictionary|data|url|'
+                  r'stringArray|dictionaryRepresentation|volatileDomain|persistentDomain)\s*\(')
+others = [
+    (re.compile(r'\b\w*[Dd]efaults\s*:\s*\.standard\b'), "passes the real domain as a defaults: argument"),
+    (re.compile(r'\bCFPreferencesSet\w*\s*\('), "writes preferences through CFPreferences"),
+    (re.compile(r'suiteName:\s*"io\.tonebox\.baton"'), "opens the app's own domain as a suite"),
+    (re.compile(r'\bdefaults\s+(?:write|delete|import)\s+io\.tonebox\.baton\b(?!\.)'), "runs defaults against the app's domain"),
+]
+appstorage = re.compile(r'@AppStorage\s*\(')
+for dirpath, _, files in os.walk(root):
+    for name in sorted(files):
+        if not name.endswith(".swift"):
+            continue
+        path = os.path.join(dirpath, name)
+        try:
+            lines = open(path, encoding="utf-8").read().splitlines()
+        except OSError:
+            print(f"{path}: unreadable")
+            continue
+        for n, line in enumerate(lines, 1):
+            code = line.strip()
+            if code.startswith("//") or code.startswith("*") or code.startswith("/*"):
+                continue
+            why = None
+            for m in std.finditer(line):
+                if not read.match(line, m.end()):
+                    why = "writes or hands out UserDefaults.standard"
+                    break
+            if why is None:
+                for pattern, reason in others:
+                    if pattern.search(line):
+                        why = reason
+                        break
+            if why is None and appstorage.search(line) and "store:" not in line \
+                    and not re.search(r'"[^"]*@AppStorage\s*\(', line):
+                why = "@AppStorage without store: writes .standard"
+            if why:
+                print(f"{path}:{n}: {why}: {code[:160]}")
+PYEOF
+)" || prefs_lint_hits="the W-24 lint itself failed to run"
+if [ -n "$prefs_lint_hits" ]; then
+  red "  lint: an app-hosted Mac test writes the standard defaults domain (the owner's real prefs):"
+  printf '%s\n' "$prefs_lint_hits" | sed 's/^/    /' >&2
+  red "  Give the type a defaults seam and pass ThrowawayDefaults.make(\"<label>\") instead."
+  lint_fail=1
+fi
+# Compiled service hosts must keep their documented purpose and file scope. This same
+# block is driven over planted roots by test-lints.sh, never a second copy of the lint.
+if ! service_host_hits="$(python3 scripts/lint-service-hosts.py "${BATON_HOST_LINT_SRC:-.}" 2>&1)"; then
+  red "  lint: an unapproved compiled service host was found, or the host lint could not run:"
+  printf '%s\n' "$service_host_hits" | sed 's/^/    /' >&2
+  lint_fail=1
+fi
 if [ -n "${LINT_ONLY:-}" ]; then exit "$lint_fail"; fi
 # The public mirror's own secrets guard, run over what this branch changed since it left
 # origin/main, so a LAN address or a house machine name is caught at merge rather than by
@@ -1118,6 +1192,11 @@ fi
 #                          a credential-looking file that is untracked and not ignored is
 #                          refused, on planted fakes including the exact .gitignore that let
 #                          a live upload credential sit unprotected in ios/Config/
+#   test-prefs-guard       the Mac step's preferences guard fails the gate on a cfprefsd that
+#                          refuses writes, before and after the step, and on the xcodebuild
+#                          log's own count; notes leaked test suites; never echoes a value and
+#                          never touches the planted Preferences directory. cfprefsd refused
+#                          writes machine-wide for eleven hours under a gate on 2026-10-22
 #   test-probe-lock        the probe checks (scripts/probe-*.sh) run one at a time: a second
 #                          run waits and names the holder, a killed run's lock is reclaimed,
 #                          a live holder past the timeout gives status 3, and only the holder
@@ -1152,6 +1231,11 @@ fi
 #                          its blocks, refuses what the mirror refuses and scopes --diff
 #   test-release-ready     the release-readiness report names every precondition, prints no
 #                          secret and reads the gate lock without taking it
+#   sound-machine/test-make-loops
+#                          tools/sound-machine/make-loops.py makes seamless, gapless loops from
+#                          synthetic 96 kHz sources and its check refuses a wrong rate, mono,
+#                          a short or loud loop, an unlisted sound and a clicking or gapped
+#                          seam. About 15 s; it skips without ffmpeg
 #
 # The guard itself then runs over THIS tree: a gate that goes green with a live
 # credential lying where `git add -A` would take it has certified the wrong thing.
@@ -1159,7 +1243,7 @@ if ! scripts/check-untracked-credentials.sh "$PWD"; then
   red "✗ credential-looking file in the working tree (see above)"
   exit 1
 fi
-for guard in test-release-guard test-signing-patch test-app-store-metadata test-crash-reporting-config test-lints test-gate-diagnosis test-gate-counts test-testflight-exits test-gate-lock test-publish-guards test-mac-association-signing test-crashbox-artifact-upload test-untracked-credentials test-probe-lock release-kit/check test-ship-main-guard test-backup-repo test-offsite-backup test-backup-mac-native test-gate-receipt test-lint-public-safe test-release-ready; do
+for guard in test-release-guard test-signing-patch test-app-store-metadata test-crash-reporting-config test-lints test-gate-diagnosis test-gate-counts test-testflight-exits test-gate-lock test-publish-guards test-mac-association-signing test-crashbox-artifact-upload test-untracked-credentials test-probe-lock release-kit/check test-ship-main-guard test-backup-repo test-offsite-backup test-backup-mac-native test-gate-receipt test-lint-public-safe test-release-ready test-prefs-guard sound-machine/test-make-loops; do
   # A guard named by path (release-kit/check) must not put its slash into the log name:
   # mktemp -t then targets a subdirectory of $TMPDIR that does not exist, and the gate died
   # here on every run from the release kit's adoption until 0.19.12.
@@ -1168,6 +1252,8 @@ for guard in test-release-guard test-signing-patch test-app-store-metadata test-
     guard_cmd=("scripts/$guard.sh")
   elif [ -x "ios/scripts/$guard.sh" ]; then
     guard_cmd=("ios/scripts/$guard.sh")
+  elif [ -x "tools/$guard.sh" ]; then
+    guard_cmd=("tools/$guard.sh")
   else
     guard_cmd=(python3 "ios/scripts/$guard.py")
   fi
@@ -1181,6 +1267,17 @@ for guard in test-release-guard test-signing-patch test-app-store-metadata test-
     exit 1
   fi
 done
+# The Sound Machine loops this tree would bundle (SoundMachineAssets/, private repo only): 48 kHz
+# stereo, AAC or ALAC, 3 to 5 minutes, -23 LUFS within 1 LU, a seamless wrap, and each named
+# in LICENSES.md (specs/sound-machine.md, Verification: Assets). Without the folder it skips.
+# About a second per loop.
+if SM_OUT="$(python3 tools/sound-machine/make-loops.py check 2>&1)"; then
+  green "  sound machine loops: $(tail -1 <<<"$SM_OUT" | sed 's/^sound machine loops: //')"
+else
+  red "✗ Sound Machine loops FAILED"
+  sed 's/^/    /' <<<"$SM_OUT" >&2
+  exit 1
+fi
 
 # --- The Python a RELEASE gets is not the Python this gate gets --------------
 #
@@ -1750,6 +1847,24 @@ RESULT_BUNDLE="${LOG%.log}.xcresult"
 MLX_METAL_SETTINGS=()
 while IFS= read -r setting; do [ -n "$setting" ] && MLX_METAL_SETTINGS+=("$setting"); done \
   < <("$(dirname "$0")/mlx-metal-build-settings.sh")
+# The test host runs under its own identity, never io.tonebox.baton: with the release identity
+# its `.standard` is the owner's real preferences, and the host's own launch rewrote them on
+# 2026-10-23 before any test ran. app/project.yml appends this suffix to the Baton target's
+# bundle id only; refuse to launch a host at all if that wiring has gone. Limit, accepted for
+# now: a plain `xcodebuild test` or an Xcode IDE run sets no suffix and still hosts as
+# io.tonebox.baton, so only this script's hosted runs are kept off the owner's preferences.
+TEST_HOST_BUNDLE_SUFFIX=".dev.testhost"
+TEST_HOST_BUNDLE_ID="io.tonebox.baton$TEST_HOST_BUNDLE_SUFFIX"
+if ! grep -qF 'PRODUCT_BUNDLE_IDENTIFIER: io.tonebox.baton$(BATON_TEST_HOST_BUNDLE_SUFFIX)' app/project.yml; then
+  red "✗ app/project.yml no longer gives the test host its own bundle id"
+  red "  (PRODUCT_BUNDLE_IDENTIFIER: io.tonebox.baton\$(BATON_TEST_HOST_BUNDLE_SUFFIX)). Without it the"
+  red "  hosted tests run as io.tonebox.baton and write the owner's real preferences. Not running them."
+  exit 1
+fi
+# A cfprefsd that refuses writes voids every test that saves a setting, and it did, machine-
+# wide, for eleven hours from 2026-10-22 19:52 while a gate ran (scripts/prefs-guard.sh).
+# Checked before the step so a broken store stops the run before the build, and after it.
+PREFS_GUARD_BEGIN="$(scripts/prefs-guard.sh begin)" || exit 1
 # The one step that hosts Baton.app, so the one step that holds `mac-app-host`. The
 # CLEAN=1 wipe is inside it because this is the step that writes $DERIVED.
 mac_step_lock "$@"
@@ -1765,10 +1880,32 @@ xcodebuild test \
   -derivedDataPath "$DERIVED" \
   -resultBundlePath "$RESULT_BUNDLE" \
   ${MLX_METAL_SETTINGS[@]+"${MLX_METAL_SETTINGS[@]}"} \
+  "BATON_TEST_HOST_BUNDLE_SUFFIX=$TEST_HOST_BUNDLE_SUFFIX" \
   "$@" >"$LOG" 2>&1
 status=$?
 set -e
 mac_step_unlock
+# And confirm the host that ran carried that identity, from the built bundle itself.
+HOST_PLIST="$DERIVED/Build/Products/Debug/Baton.app/Contents/Info.plist"
+if [ -f "$HOST_PLIST" ]; then
+  built_host_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$HOST_PLIST" 2>/dev/null || true)"
+  if [ "$built_host_id" != "$TEST_HOST_BUNDLE_ID" ]; then
+    red "✗ THE TEST HOST RAN AS '${built_host_id:-unknown}', not $TEST_HOST_BUNDLE_ID"
+    red "  Its preferences were the owner's real domain. Full log: $LOG"
+    exit 1
+  fi
+fi
+set +e
+# shellcheck disable=SC2086  # "<date> <time> <count>", split on purpose
+scripts/prefs-guard.sh end $PREFS_GUARD_BEGIN "$LOG"
+prefs_guard_status=$?
+set -e
+if [ "$prefs_guard_status" -eq 1 ]; then
+  red "✗ MAC TESTS VOID: preferences were refused during the step (above). Full log: $LOG"
+  exit 1
+elif [ "$prefs_guard_status" -ne 0 ]; then
+  GATE_SKIPS="${GATE_SKIPS:+$GATE_SKIPS,}prefs-guard"
+fi
 
 # --- The summary, from the result bundle -----------------------------------
 #

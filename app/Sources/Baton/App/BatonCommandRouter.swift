@@ -25,6 +25,9 @@ final class BatonCommandRouter {
     /// A file **Import Document…** (⇧⌘O) chose. `MusicBooksView` presents the import sheet
     /// for it and clears it (document clippings, M3.4; Books since an internal task).
     var pendingDocumentImport: URL?
+    /// **Add Music…** (⇧⌘A) or audio dropped on the main window: `MusicView` presents the sheet,
+    /// at the review step when a file came with it (specs/add-music.md).
+    var pendingAddMusic: AddMusicRequest?
 
     /// Files handed over from outside, by Finder's Open With or the "Make an Audiobook with
     /// Baton" service, take the same road as Import Document…: Books, then the
@@ -90,7 +93,7 @@ struct GoMenuCommands: Commands {
 
             Divider()
 
-            Button(railCollapsed ? "Show Sidebar" : "Hide Sidebar") { railCollapsed.toggle() }
+            Button(railCollapsed ? "Expand Sidebar" : "Collapse Sidebar") { railCollapsed.toggle() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
         }
     }
@@ -107,4 +110,10 @@ private struct OpenMusicFriendButton: View {
         Button("Music Friend") { openWindow(id: MacMusicFriendView.windowID) }
             .keyboardShortcut("f", modifiers: [.command, .shift])
     }
+}
+
+/// One showing of the Add Music sheet, with the file it opens at when one was dropped.
+struct AddMusicRequest: Identifiable, Equatable {
+    let id = UUID()
+    var file: URL?
 }

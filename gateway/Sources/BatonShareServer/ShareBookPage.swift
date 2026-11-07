@@ -18,7 +18,7 @@ struct BookPage: Sendable {
     let collectionTemplate: String
     let assets: [String: (type: String, body: Data)]
     let version: String
-    static let types = ["book.css": "text/css; charset=utf-8", "book.mjs": "text/javascript; charset=utf-8",
+    static let types = ["receiver.css": "text/css; charset=utf-8", "book.css": "text/css; charset=utf-8", "book.mjs": "text/javascript; charset=utf-8",
                         "share-book-crypto.mjs": "text/javascript; charset=utf-8", "share-mixtape-crypto.mjs": "text/javascript; charset=utf-8",
                         "share-crypto.mjs": "text/javascript; charset=utf-8", "mixtape-manifest.mjs": "text/javascript; charset=utf-8",
                         "collection.css": "text/css; charset=utf-8", "collection.mjs": "text/javascript; charset=utf-8",

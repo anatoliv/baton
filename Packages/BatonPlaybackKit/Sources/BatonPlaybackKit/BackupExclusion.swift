@@ -22,7 +22,9 @@ private let backupLog = Logger(subsystem: "io.tonebox.baton", category: "BackupE
 /// **iOS only.** On the Mac, Time Machine backing up a music library and the clippings in it is
 /// what people expect, and a Mac has the disk for it, so nothing is excluded there. The
 /// functions below work on every platform so the rule can be tested on the Mac; the stores only
-/// call them where `appliesOnThisPlatform` is true.
+/// call them where `appliesOnThisPlatform` is true. The one exception is scratch, never a
+/// library: `SoundMachineImporter.keepOutOfBackups` excludes its import work folder on the Mac
+/// as well, since what it holds is removed as each import ends.
 ///
 /// The flag is a resource value on the file itself, so it must be set after the file exists, at
 /// its final path. A rename within a volume keeps it (`BackupExclusionTests` pins that); a file

@@ -16,33 +16,23 @@ struct SharedMixtapeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let manifest = model.manifest {
-                        Text(manifest.title).font(.title.bold()).accessibilityIdentifier("incomingMixtape.title")
-                        ForEach(Array(manifest.tracks.enumerated()), id: \.element.id) { index, track in
-                            Button {
-                                run { await model.select(index, pauseLibrary: pauseLibrary, audioSession: audioSession) }
-                            } label: {
-                                HStack {
-                                    Image(systemName: index == model.selectedIndex ? "music.note" : "circle")
-                                    VStack(alignment: .leading) {
-                                        Text("\(index + 1). \(track.metadata.title)")
-                                        Text(track.metadata.artist).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                            }.accessibilityIdentifier("incomingMixtape.track.\(index)")
-                        }
-                    }
-                    content
-                    if let message = model.message { Text(message).foregroundStyle(.secondary) }
-                    Button("Open in browser") { openURL(invitation.browserURL) }.accessibilityIdentifier("incomingMixtape.browser")
-                }.padding(24).frame(maxWidth: 540, alignment: .leading).frame(maxWidth: .infinity)
-            }
-            .navigationTitle("Shared mixtape")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) } }
-        }
+        IncomingPlayerLayout(context: model.manifest?.title ?? "Shared mixtape", title: model.metadata?.title ?? "Shared mixtape",
+            artist: model.metadata?.artist, album: model.metadata?.album, accentHex: model.metadata?.accent,
+            hasQueue: model.manifest != nil, close: close) {
+            content
+            if let message = model.message { Text(message).foregroundStyle(.secondary) }
+        } details: {
+            VStack(alignment: .leading, spacing: 16) {
+                if let metadata = model.metadata {
+                    if !metadata.from.isEmpty { Text("Shared by \(metadata.from)") }
+                    if !metadata.note.isEmpty { Text(metadata.note) }
+                }
+                if model.state == .ready { sharingActions }
+                if let browser = invitation.browserURL(fallback: SongSharing.configuredServer()) {
+                    Button("Open in browser") { openURL(browser) }.accessibilityIdentifier("incomingMixtape.browser")
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        } queue: { trackQueue }
         .task(id: invitation) { await model.load(invitation) }
         .onChange(of: invitation) { _, _ in action?.cancel(); action = nil }
         .onChange(of: scenePhase) { _, phase in
@@ -67,28 +57,49 @@ struct SharedMixtapeView: View {
             Text(SharedMixtapeModel.failureText(failure)).accessibilityIdentifier("incomingMixtape.failure")
             if failure == .network || failure == .unavailable { retry }
         case .ready:
-            if let metadata = model.metadata {
-                Text(metadata.title).font(.headline)
-                if !metadata.from.isEmpty { Text("Shared by \(metadata.from)") }
-                if !metadata.note.isEmpty { Text(metadata.note) }
-            }
-            HStack {
-                Button("Previous") { run { await model.select(model.selectedIndex - 1, pauseLibrary: pauseLibrary, audioSession: audioSession) } }
-                    .disabled(model.selectedIndex == 0).accessibilityIdentifier("incomingMixtape.previous")
-                Button(model.isPlaying ? "Pause" : "Play") {
+            IncomingPlayerTimeline(position: model.position, duration: model.duration > 0 ? model.duration : Double(model.metadata?.durationSeconds ?? 0),
+                canSeek: model.duration > 0, identifier: "incomingMixtape", seek: model.seek)
+            IncomingPlayerTransport(isPlaying: model.isPlaying, busy: model.busy, disabled: model.needsAnotherPlay,
+                identifier: "incomingMixtape",
+                previous: { run { await model.select(model.selectedIndex - 1, pauseLibrary: pauseLibrary, audioSession: audioSession) } },
+                next: { run { await model.select(model.selectedIndex + 1, pauseLibrary: pauseLibrary, audioSession: audioSession) } },
+                canPrevious: model.selectedIndex > 0, canNext: model.selectedIndex + 1 < (model.manifest?.tracks.count ?? 0)) {
                     run { await model.togglePlayback(pauseLibrary: pauseLibrary, audioSession: audioSession) }
-                }.buttonStyle(.borderedProminent).disabled(model.busy || model.needsAnotherPlay)
-                    .accessibilityIdentifier("incomingMixtape.play")
-                Button("Next") { run { await model.select(model.selectedIndex + 1, pauseLibrary: pauseLibrary, audioSession: audioSession) } }
-                    .disabled(model.selectedIndex + 1 >= (model.manifest?.tracks.count ?? 0)).accessibilityIdentifier("incomingMixtape.next")
+                }
+        }
+    }
+    @ViewBuilder private var trackQueue: some View {
+        if let manifest = model.manifest {
+            VStack(spacing: 0) {
+                ForEach(Array(manifest.tracks.enumerated()), id: \.element.id) { index, track in
+                    Button {
+                        run { await model.select(index, pauseLibrary: pauseLibrary, audioSession: audioSession) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: index == model.selectedIndex ? (model.isPlaying ? "speaker.wave.2.fill" : "music.note.list") : "music.note")
+                                .frame(width: 28).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(DisplayName.title(track.metadata.title)).lineLimit(2)
+                                if let artist = DisplayName.artist(track.metadata.artist) {
+                                    Text(artist).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                            Text(PlayerClock.text(Double(track.metadata.durationSeconds)))
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }.padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
+                    .accessibilityValue(index == model.selectedIndex ? (model.isPlaying ? "Playing" : "Selected") : "")
+                    .accessibilityAddTraits(index == model.selectedIndex ? .isSelected : [])
+                    .accessibilityIdentifier("incomingMixtape.track.\(index)")
+                    if index + 1 < manifest.tracks.count { Divider() }
+                }
             }
-            if model.busy { ProgressView("Loading this track…") }
-            if model.duration > 0 {
-                Slider(value: Binding(get: { model.position }, set: { model.seek($0) }), in: 0...max(model.duration, 1))
-                    .accessibilityLabel("Track position").accessibilityIdentifier("incomingMixtape.seek")
-                Text("\(Int(model.position)) / \(Int(model.duration)) seconds").font(.caption.monospacedDigit())
-                    .accessibilityIdentifier("incomingMixtape.clock")
-            }
+        }
+    }
+    @ViewBuilder private var sharingActions: some View {
             Button(model.finding ? "Searching your library…" : "Find this track in my library") { run { await model.findInLibrary() } }
                 .disabled(model.finding).accessibilityIdentifier("incomingMixtape.find")
             if let result = model.libraryResult {
@@ -109,12 +120,10 @@ struct SharedMixtapeView: View {
             }
             if model.reactionSent { Text("Sent. Thank you!").accessibilityIdentifier("incomingMixtape.sent") }
             else if model.canReact {
-                Picker("Reaction", selection: $emoji) { ForEach(ShareLimits.reactions, id: \.self) { Text($0).tag($0) } }
-                TextField("Your name (optional)", text: $name)
-                TextField("Say something (optional)", text: $reply, axis: .vertical)
-                Button("Send") { run { await model.react(emoji: emoji, name: name, reply: reply) } }.disabled(model.busy)
+                IncomingReactionForm(emoji: $emoji, name: $name, reply: $reply, busy: model.busy) {
+                    run { await model.react(emoji: emoji, name: name, reply: reply) }
+                }
             } else { Text("Listen for 30 seconds, or to the end of a track, to send a reaction.").font(.caption).foregroundStyle(.secondary) }
-        }
     }
     private var retry: some View { Button("Try again") { run { await model.load(invitation) } } }
     private func run(_ operation: @escaping @MainActor () async -> Void) { action?.cancel(); action = Task { await operation() } }

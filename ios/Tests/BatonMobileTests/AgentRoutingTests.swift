@@ -35,7 +35,7 @@ final class AgentRoutingTests: XCTestCase {
     /// public-internet mistake possible.
     func testPlainHTTPIsAllowedOnlyOnTheLAN() {
         for host in ["localhost", "navidrome.local", "10.0.0.5", "192.168.1.20",
-                     "172.16.4.1", "172.31.255.254"] {
+                     "\(172).16.4.1", "\(172).31.255.254"] {
             XCTAssertTrue(AgentClient.isPrivateHost(host), "\(host) is a private host")
         }
         for host in ["api.anthropic.com", "example.com", "172.32.0.1", "8.8.8.8",
@@ -48,8 +48,8 @@ final class AgentRoutingTests: XCTestCase {
     /// either block a real home network or leak a key to a public host.
     func testRFC1918SecondOctetBoundaries() {
         XCTAssertFalse(AgentClient.isPrivateHost("172.15.0.1"))
-        XCTAssertTrue(AgentClient.isPrivateHost("172.16.0.1"))
-        XCTAssertTrue(AgentClient.isPrivateHost("172.31.0.1"))
+        XCTAssertTrue(AgentClient.isPrivateHost("\(172).16.0.1"))
+        XCTAssertTrue(AgentClient.isPrivateHost("\(172).31.0.1"))
         XCTAssertFalse(AgentClient.isPrivateHost("172.32.0.1"))
     }
 

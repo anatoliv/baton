@@ -12,15 +12,15 @@ final class BatonDeepLinkTests: XCTestCase {
         let id = "AwMDAwMDAwMDAwMDAwMDAw", key = Data(repeating: 4, count: 16)
         let url = URL(string: "https://batonmusic.app/s/\(id)#BAQEBAQEBAQEBAQEBAQEBA")!
         let route = BatonDeepLink(url: url)
-        XCTAssertEqual(route, .share(id: id, key: key))
+        XCTAssertEqual(route, .share(id: id, key: key, origin: URL(string: "https://batonmusic.app")!))
         XCTAssertEqual(route?.disturbsPlayback, false)
-        XCTAssertEqual(BatonDeepLink(url: URL(string: "https://batonmusic.app/s/\(id)")!), .share(id: id, key: nil))
+        XCTAssertEqual(BatonDeepLink(url: URL(string: "https://batonmusic.app/s/\(id)")!), .share(id: id, key: nil, origin: URL(string: "https://batonmusic.app")!))
     }
 
     @MainActor func testMixtapeRoutePreservesKindKeyAndSceneWithoutStartingPlayback() async {
         let id = "AwMDAwMDAwMDAwMDAwMDAw", key = Data(repeating: 4, count: 16)
         let route = BatonDeepLink(url: URL(string: "https://batonmusic.app/m/\(id)#BAQEBAQEBAQEBAQEBAQEBA")!)
-        XCTAssertEqual(route, .mixtape(id: id, key: key))
+        XCTAssertEqual(route, .mixtape(id: id, key: key, origin: URL(string: "https://batonmusic.app")!))
         XCTAssertEqual(route?.disturbsPlayback, false)
         XCTAssertFalse(String(describing: route).contains("BAQEBAQE"))
         let model = MobileModel(), scene = UUID()
@@ -33,6 +33,25 @@ final class BatonDeepLinkTests: XCTestCase {
         XCTAssertEqual(refused, .shareSceneUnavailable)
         XCTAssertEqual(model.incomingShareGeneration, generation)
         XCTAssertEqual(model.incomingShareSceneID, scene)
+        model.incomingShare = nil
+    }
+
+    /// O4 (specs/self-hosted-services-gating.md): links on the listed hosts and on the user's own
+    /// share server open in the app, carrying the server they came from; any other server's link
+    /// is not claimed, so it goes to the browser and that server's own player.
+    @MainActor func testOwnShareServerLinksOpenInTheAppAndOthersGoToTheBrowser() async {
+        let id = "AwMDAwMDAwMDAwMDAwMDAw", key = Data(repeating: 4, count: 16)
+        let own = URL(string: "https://share.example")!
+        let link = URL(string: "https://share.example/s/\(id)#BAQEBAQEBAQEBAQEBAQEBA")!
+        XCTAssertNil(BatonDeepLink(url: link), "without the setting it is someone else's server")
+        XCTAssertNil(BatonDeepLink(url: URL(string: "https://other.example/s/\(id)#BAQEBAQEBAQEBAQEBAQEBA")!, shareServer: own))
+        let route = BatonDeepLink(url: link, shareServer: own)
+        XCTAssertEqual(route, .share(id: id, key: key, origin: own))
+        XCTAssertTrue(BatonDeepLink.isBrowserOnlyShare(URL(string: "https://share.example/b/\(id)#BAQEBAQEBAQEBAQEBAQEBA")!,
+                                                       shareServer: own), "a book link still plays in the browser")
+        let model = MobileModel(), scene = UUID()
+        _ = await model.open(route!, incomingShareSceneID: scene)
+        XCTAssertEqual(model.incomingShare?.origin, own, "received from the server that made it")
         model.incomingShare = nil
     }
 

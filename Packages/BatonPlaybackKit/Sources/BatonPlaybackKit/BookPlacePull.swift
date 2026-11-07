@@ -24,6 +24,8 @@ public enum BookPlacePull {
         case timedOut
         /// No sync: switched off or no gateway configured.
         case off
+        /// A later transport action replaced this pending Play; do not start or requeue it.
+        case superseded
     }
 
     public static let defaultTimeout: Duration = .seconds(2)
@@ -39,10 +41,12 @@ public enum BookPlacePull {
     /// book from whatever the ledger holds.
     @MainActor
     public static func run(timeout: Duration = defaultTimeout,
-                           sync: (@MainActor () async -> Bool)?) async -> Outcome {
+                           sync: (@MainActor () async -> Bool)?,
+                           isCurrent: (@MainActor () -> Bool)? = nil) async -> Outcome {
+        guard isCurrent?() != false else { return .superseded }
         guard let sync else { return .off }
         let gate = Gate()
-        return await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
+        let outcome = await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
             gate.continuation = continuation
             Task { @MainActor in
                 let reached = await sync()
@@ -53,6 +57,7 @@ public enum BookPlacePull {
                 gate.finish(.timedOut)
             }
         }
+        return isCurrent?() == false ? .superseded : outcome
     }
 
     /// The place a ledger holds for a book: its chapter and seconds, and whether it is finished.

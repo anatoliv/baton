@@ -10,6 +10,8 @@ struct BatonWidgets: WidgetBundle {
     var body: some Widget {
         NowPlayingWidget()
         NowPlayingLiveActivity()
+        // The Sound Machine's Control Center switch.
+        SoundMachineControl()
         // An alarm's snooze and a running timer on the Lock Screen.
         if #available(iOS 26.0, *) {
             AlarmLiveActivity()

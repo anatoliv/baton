@@ -1,5 +1,6 @@
 import BatonSubsonicKit
 import XCTest
+import BatonLiveTestSupport
 @testable import Baton
 
 /// Real audio, a real recognizer, end to end. **Skipped unless configured.**
@@ -31,6 +32,7 @@ final class TranscriptionLiveTests: XCTestCase {
         var base: String
         var model: String
     }
+    private let session = LiveModelAdmission.session(metricsURL: nil)
 
     private func live() throws -> Live {
         let path = NSHomeDirectory() + "/.baton-live-asr.json"
@@ -96,9 +98,14 @@ final class TranscriptionLiveTests: XCTestCase {
 
         let transcript: Transcript
         do {
-            transcript = try await TranscriptionService.transcribe(fileURL: clip, trackID: "live-1")
+            transcript = try await TranscriptionService.transcribe(fileURL: clip, trackID: "live-1", session: session)
         } catch let error as TranscriptionService.TranscribeError where error.isUnreachable {
             throw XCTSkip("recognizer at \(live.base) isn't answering — not measurable, not broken")
+        } catch {
+            if let reason = await LiveModelAdmission.shared.reason() {
+                throw XCTSkip("live test yielded: " + reason)
+            }
+            throw error
         }
 
         XCTAssertFalse(transcript.isEmpty, "a spoken clip must produce segments")
@@ -129,7 +136,7 @@ final class TranscriptionLiveTests: XCTestCase {
 
         let models: [String]
         do {
-            models = try await TranscriptionService.availableModels()
+            models = try await TranscriptionService.availableModels(session: session)
         } catch let error as TranscriptionService.TranscribeError where error.isUnreachable {
             throw XCTSkip("recognizer at \(live.base) isn't answering")
         }

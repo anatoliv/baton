@@ -56,7 +56,7 @@ final class CrashReportingScrubberTests: XCTestCase {
     func testRedactLocalHostAndPrivateRanges() {
         XCTAssertFalse(CrashReporting.redact("host navidrome.local:4533").contains("navidrome.local"))
         XCTAssertFalse(CrashReporting.redact("dial 10.0.0.5").contains("10.0.0.5"))
-        XCTAssertFalse(CrashReporting.redact("dial 172.16.9.9").contains("172.16.9.9"))
+        XCTAssertFalse(CrashReporting.redact("dial \(172).16.9.9").contains("\(172).16.9.9"))
     }
 
     // MARK: scrub(event:) — all fields

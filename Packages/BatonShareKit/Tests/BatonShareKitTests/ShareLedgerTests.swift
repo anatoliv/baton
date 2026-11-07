@@ -157,12 +157,26 @@ final class ShareLedgerTests: XCTestCase {
         XCTAssertTrue(reopened.records.isEmpty)
     }
 
+    func testShareSheetCarriesTheKeyedURLOnce() {
+        for path in ["s", "m", "b"] {
+            let link = URL(string: "https://share.example.com/\(path)/test#synthetic-key")!
+            for note in ["Listen", "", " \n "] {
+                let message = SharePresentation.message(note: note)
+                let activityItems = [link.absoluteString] + [message].compactMap { $0 }
+                XCTAssertEqual(activityItems.joined(separator: "\n").components(separatedBy: link.absoluteString).count - 1, 1)
+                XCTAssertEqual(URL(string: activityItems[0])?.fragment, "synthetic-key")
+            }
+        }
+    }
+
+    func testShareSheetMessageContainsOnlyTheOptionalNote() {
+        XCTAssertEqual(SharePresentation.message(note: " Listen \n"), "Listen")
+        XCTAssertEqual(SharePresentation.message(note: "First line\nSecond line"), "First line\nSecond line")
+        XCTAssertNil(SharePresentation.message(note: ""))
+        XCTAssertNil(SharePresentation.message(note: " \n\t"))
+    }
+
     func testPresentation() {
-        let link = URL(string: "https://batonmusic.app/s/x#k")!
-        XCTAssertEqual(SharePresentation.message(title: "Song", artist: "Band", note: " Listen ", link: link),
-                       "Listen\n\nSong by Band https://batonmusic.app/s/x#k")
-        XCTAssertEqual(SharePresentation.message(title: "Song", artist: "", note: "", link: link),
-                       "Song https://batonmusic.app/s/x#k")
         XCTAssertEqual(SharePresentation.peaks([0, 0.5, 1, 0.25], count: 2), [128, 255])
         XCTAssertEqual(SharePresentation.peaks([0, 0, 0], count: 8), [0, 0, 0], "never more buckets than samples")
         XCTAssertEqual(SharePresentation.peaks([], count: 8), [])

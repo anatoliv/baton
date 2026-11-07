@@ -92,15 +92,20 @@ final class SystemShareSheetUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
     }
 
-    /// Safari's Share is in the page menu of the compact tab bar (the button left of the address),
+    /// Safari's Share is in More on compact layouts, the page menu on older layouts,
     /// or directly in the toolbar on layouts that still show it.
     private func openSafariShareSheet(_ safari: XCUIApplication) {
+        // A fresh iOS 26 Safari covers both toolbar buttons with this first-use tip.
+        // Dismiss only that tip, rather than mistaking its blocked toolbar for missing UI.
+        if safari.staticTexts["View Bookmarks, Share Menu, and Open Tabs"].exists {
+            safari.buttons["Close"].firstMatch.tap()
+        }
         let direct = safari.buttons["ShareButton"].firstMatch
         if direct.exists && direct.isHittable {
             direct.tap()
         } else {
-            let menu = firstHittable(in: safari, labels: ["Page Menu", "Page Settings", "More", "Show Page Menu"],
-                                     identifiers: ["PageFormatMenuButton", "PageMenuButton", "TabBarItemPageMenuButton"])
+            let menu = firstHittable(in: safari, labels: ["More", "Page Menu", "Page Settings", "Show Page Menu"],
+                                     identifiers: ["MoreMenuButton", "PageFormatMenuButton", "PageMenuButton", "TabBarItemPageMenuButton"])
             XCTAssertNotNil(menu, "no page menu button in Safari\n\(safari.debugDescription)")
             menu?.tap()
             let share = safari.descendants(matching: .any).matching(NSPredicate(format: "label == 'Share'")).firstMatch

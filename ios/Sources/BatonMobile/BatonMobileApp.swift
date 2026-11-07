@@ -14,6 +14,19 @@ final class BatonAppDelegate: NSObject, UIApplicationDelegate {
     }
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         ReactionPushNotifications.shared.didRegister(token: token)
+        // The Baton server's book-ready push (specs/book-ready-push.md) gets the same token.
+        Task { await BookPushRegistration.shared.didRegister(token: token) }
+    }
+
+    /// A book push woke Baton in the background (its `content-available`): bring chapter 1 down
+    /// now, so it is there when the notification is tapped. The push already said "Chapter 1 is
+    /// ready", so the announcer stays quiet for that book.
+    func application(_ application: UIApplication,
+                     didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        guard let reference = BookPushRegistration.reference(in: userInfo) else { return .noData }
+        BookPushRegistration.shared.received(reference: reference)
+        await AppServicesHolder.model?.collectBooks()
+        return .newData
     }
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
         ReactionPushNotifications.shared.registrationFailed()
@@ -42,6 +55,9 @@ struct BatonMobileApp: App {
     @State private var model: MobileModel
     @Environment(\.scenePhase) private var scenePhase
     init() {
+        #if DEBUG
+        GatingNetworkLog.installIfRequested()
+        #endif
         // No-op unless the user opted in and release packaging supplied one complete,
         // immutable provider configuration. Initialization runs off the UI thread.
         CrashReporting.startIfEnabled()
@@ -71,6 +87,11 @@ struct BatonMobileApp: App {
         // BGTaskScheduler requires.
         MobileDocuments.registerRefresh(collect: { [weak model] in await model?.collectBooks() },
                                         moreToCome: { [weak model] in model?.books.hasUncollected ?? false })
+        // The book-ready push talks to the same Baton server the books do, while books are on.
+        BookPushRegistration.shared.client = { [weak model] in
+            guard let model, model.documentsSwitch.isOn else { return nil }
+            return model.gatewayBookClient()
+        }
         // Expose the composition root to Siri/Shortcuts intents (in-process).
         AppServicesHolder.model = model
         // Wire the shared transport intents to the live engine. They are declared in
@@ -91,6 +112,11 @@ struct BatonMobileApp: App {
         // when Baton is not running. Started here so an alarm's Play that launched the app is
         // answered as soon as the model exists.
         model.alarms.start(model: model)
+        model.startSoundMachine()
+        SoundMachineIntentHandler.start = { [weak model] sound, minutes in
+            model?.startSoundMachine(sound: sound, minutes: minutes) ?? "Baton isn't ready yet."
+        }
+        SoundMachineIntentHandler.stop = { [weak model] in model?.soundMachine.stop() }
     }
     var body: some Scene {
         WindowGroup {
@@ -134,7 +160,11 @@ struct BatonMobileApp: App {
                 // A book that arrived while the phone was away comes down the next time it is
                 // looked at, not on a timer; the background refresh covers the pocket.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                    Task { await model.collectBooks() }
+                    Task {
+                        await model.collectBooks()
+                        // A fresh token, or the first one after permission (specs/book-ready-push.md).
+                        await BookPushRegistration.shared.activate()
+                    }
                     // An alarm or timer that went off while Baton was away plays now, within
                     // its grace, as the spec says.
                     model.alarms.appBecameActive()
@@ -142,6 +172,7 @@ struct BatonMobileApp: App {
                 // Something shared to "Baton" from another app waits in the App Group inbox,
                 // since a share extension cannot open the app; the oldest opens here.
                 .onChange(of: scenePhase, initial: true) { _, phase in
+                    if phase == .active { ImportLifecycleTrace.record(.activation, generation: model.importGeneration) }
                     #if DEBUG
                     if phase == .background { UITestShareWhenAway.writeOnce() }
                     #endif
@@ -150,9 +181,18 @@ struct BatonMobileApp: App {
                     // still comes down promptly and is announced.
                     if phase == .background { model.books.enterBackground() }
                     if phase == .active { model.books.enterForeground() }
-                    guard phase == .active, model.pendingDocumentImport == nil, MobileDocuments.isEnabled(),
-                          let shared = MobileDocuments.claimSharedImport() else { return }
-                    model.offerImport(shared)
+                    // An audio file shared to Baton opens Add Music (specs/add-music.md), whether or
+                    // not documents are on; `inboxClaim` says which kinds may be taken now.
+                    guard phase == .active,
+                          let kinds = MobileDocuments.inboxClaim(documentsOn: MobileDocuments.isEnabled(),
+                                                                 documentPending: model.pendingDocumentImport != nil,
+                                                                 addMusicPending: model.addMusicRequest != nil),
+                          let shared = MobileDocuments.claimSharedImport(kinds: kinds) else { return }
+                    if AddMusicSheet.isAudioFile(shared) {
+                        model.addMusicRequest = AddMusicRequest(file: shared)
+                    } else {
+                        model.offerImport(shared)
+                    }
                 }
                 // The import screen itself is presented by `RootTabView`, in the one sheet it
                 // shares with What's New, so the two never race at launch.
@@ -182,19 +222,41 @@ enum UITestShareWhenAway {
 
 /// The phone's notification delegate: Baton's alarm notifications first, then the
 /// reaction pushes it always handled.
-final class BatonNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+///
+/// On the main actor. Nonisolated, the async `didReceive` finished on a
+/// background thread, and UIKit called the completion iOS hands its Objective-C form from there:
+/// `UIApplication` asserts that is the main thread and aborted Baton on every tapped
+/// "Chapter 1 is ready", seen on a simulator as SIGABRT in
+/// `_performBlockAfterCATransactionCommitSynchronizes:`.
+@MainActor
+final class BatonNotificationDelegate: NSObject, @preconcurrency UNUserNotificationCenterDelegate {
     private let reactions = ReactionPushNotificationDelegate()
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         // Baton is in front, so its own clock is already playing the alarm: not twice.
         if AlarmNotificationBridge.alarmID(in: notification.request.content) != nil { return [] }
+        // A book push with Baton in front: the row in Clippings says it, as for a chapter the
+        // watch brings down (specs/book-ready-push.md). Collect now instead of showing it.
+        if let reference = BookPushRegistration.reference(in: notification.request.content.userInfo) {
+            BookPushRegistration.shared.received(reference: reference)
+            Task { await AppServicesHolder.model?.collectBooks() }
+            return []
+        }
         return await reactions.userNotificationCenter(center, willPresent: notification)
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         if let alarm = AlarmNotificationBridge.response(response) {
-            await MainActor.run { AppServices.shared?.alarms.handle(alarm) }
+            AppServices.shared?.alarms.handle(alarm)
+            return
+        }
+        // A tapped book push: say it was seen, take the person to the book (closing an import
+        // screen whose book is already made, `BookPushTap`), and bring its chapter down.
+        if let reference = BookPushRegistration.reference(in: response.notification.request.content.userInfo) {
+            BookPushRegistration.shared.received(reference: reference)
+            AppServicesHolder.model?.openBookPush(reference: reference)
+            await AppServicesHolder.model?.collectBooks()
             return
         }
         await reactions.userNotificationCenter(center, didReceive: response)

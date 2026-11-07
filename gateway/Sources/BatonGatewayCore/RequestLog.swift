@@ -94,6 +94,7 @@ public enum RequestLog {
     }
 
     static let filesPrefix = "/v1/files/"
+    static let pushDevicesPrefix = "/v1/push/devices/"
 
     /// The path as it is safe to write down.
     ///
@@ -106,6 +107,11 @@ public enum RequestLog {
         let withoutQuery = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
         let cleaned = String(withoutQuery.unicodeScalars.filter { $0.value > 0x20 && $0.value != 0x7F })
         let capped = cleaned.count <= 120 ? cleaned : String(cleaned.prefix(120))
+        // A push device's id, cut to the eight characters the push's own log names it by
+        // (specs/book-ready-push.md, decision 1).
+        if capped.hasPrefix(pushDevicesPrefix) {
+            return pushDevicesPrefix + String(capped.dropFirst(pushDevicesPrefix.count).prefix(8))
+        }
         guard capped.hasPrefix(filesPrefix) else { return capped.isEmpty ? "/" : capped }
         let id = String(capped.dropFirst(filesPrefix.count))
         guard !id.isEmpty else { return filesPrefix }

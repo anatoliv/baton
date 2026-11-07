@@ -65,7 +65,7 @@ final class ShareContactClientTests: XCTestCase {
             }
             return (200, Data("{\"status\":\"disconnected\"}".utf8))
         }
-        let client = ShareContactClient(secret: "PUBLIC-INSTALLATION", session: transport)
+        let client = ShareContactClient(base: URL(string: "https://batonmusic.app")!, secret: "PUBLIC-INSTALLATION", session: transport)
         _ = try await client.enroll(address: "PUBLIC@fixture.invalid", include: [])
         _ = try await client.verify(code: "PUBLIC-code")
         _ = try await client.status()

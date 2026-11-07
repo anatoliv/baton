@@ -37,10 +37,16 @@ public struct GatewayBookClient: Sendable {
 
     /// `PUT /v1/books/{id}`. Returns the job, new or the one already there (a resubmission,
     /// or a second device importing the same file in the same voice).
-    public func submit(_ book: PreparedBook) async throws -> BookJob.Summary {
+    ///
+    /// `notifyDevice` names this install to the book-ready push (specs/book-ready-push.md): the
+    /// home server tells that device when chapter 1 is stored. Only a device's own first send
+    /// passes it; a server without the push ignores the header.
+    public func submit(_ book: PreparedBook, notifyDevice: String? = nil) async throws -> BookJob.Summary {
         let id = BookJob.id(for: book)
+        let headers = notifyDevice.map { ["X-Baton-Notify-Device": $0] } ?? [:]
         let (data, _) = try await Self.explainingOutdatedServer(book) {
-            try await send("PUT", "v1/books/\(id)", body: try book.encoded(), contentType: "application/json")
+            try await send("PUT", "v1/books/\(id)", body: try book.encoded(), contentType: "application/json",
+                           headers: headers)
         }
         return try BookJSON.decoder.decode(BookJob.Summary.self, from: data)
     }
@@ -206,6 +212,21 @@ public struct GatewayBookClient: Sendable {
 
     public func delete(_ id: String) async throws {
         _ = try await send("DELETE", "v1/books/\(id)")
+    }
+
+    /// `PUT /v1/push/devices/{deviceID}`: this install's APNs token, as hex, and its environment
+    /// (specs/book-ready-push.md). A server without the push answers 503, an older one 404; both
+    /// throw `.http`.
+    public func registerPushDevice(deviceID: String, token: Data, environment: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "token": token.map { String(format: "%02x", $0) }.joined(), "environment": environment,
+        ])
+        _ = try await send("PUT", "v1/push/devices/\(deviceID)", body: body, contentType: "application/json")
+    }
+
+    /// `DELETE /v1/push/devices/{deviceID}`: forget this install and the books it waits on.
+    public func removePushDevice(deviceID: String) async throws {
+        _ = try await send("DELETE", "v1/push/devices/\(deviceID)")
     }
 
     /// `POST /v1/speech/preview`: a few seconds of `voice` reading `text`, as WAV, for the

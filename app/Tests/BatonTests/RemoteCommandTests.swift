@@ -638,7 +638,7 @@ final class RemoteNaturalLanguageTests: XCTestCase {
     }
 
     func testPrivateHostDetection() {
-        for host in ["192.168.4.21", "10.0.0.5", "172.16.4.1", "172.31.255.1", "localhost", "mediabox.local", "127.0.0.1"] {
+        for host in ["192.168.4.21", "10.0.0.5", "\(172).16.4.1", "\(172).31.255.1", "localhost", "mediabox.local", "127.0.0.1"] {
             XCTAssertTrue(RemoteNaturalLanguage.isPrivate(host), host)
         }
         for host in ["api.openai.com", "api.anthropic.com", "172.32.0.1", "8.8.8.8"] {

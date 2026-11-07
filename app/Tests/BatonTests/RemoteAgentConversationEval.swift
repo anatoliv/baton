@@ -62,7 +62,7 @@ final class RemoteAgentConversationEval: XCTestCase {
         "Player state: \"Absolutely (Original Mix)\" by DIDO, from the album \"YT Mix\" — track 3 of 25 in the queue."
     private static let sharingLink = ShareLink(
         id: Base64URL.encode(Data(repeating: 1, count: 16)),
-        key: Data(repeating: 2, count: ShareCrypto.keyLength)).url().absoluteString
+        key: Data(repeating: 2, count: ShareCrypto.keyLength)).url(base: URL(string: "https://batonmusic.app")!).absoluteString
 
     // MARK: - The corpus
 
@@ -580,7 +580,8 @@ final class RemoteAgentConversationEval: XCTestCase {
             runTool: { call in
                 calls.append(call)
                 return await runner(call)
-            }
+            },
+            turn: RemoteAgentLiveTests.turn(config: live, playerContext: testCase.context)
         )
         return Result(text: outcome.choice.map { $0.rendered() } ?? outcome.text,
             tools: outcome.toolsRun, asked: outcome.choice != nil, calls: calls)

@@ -134,10 +134,23 @@ final class ShareBookClientTests: XCTestCase {
         XCTAssertNil(decoded.preview)
         let manifest = try ShareBookManifest.open(Data(base64Encoded: decoded.encryptedManifest)!, rootKey: book.key)
         XCTAssertEqual(manifest, book.manifest)
-        let body = String(decoding: book.requestBody, as: UTF8.self)
-        for secret in ["Machine", "Forster", "Ana", "train", "One", "Chapter one"] {
-            XCTAssertFalse(body.contains(secret), "\(secret) travels only inside the encryption")
-        }
+        // Random base64 and blob IDs can contain short words such as "Ana" or "One".
+        // Compare the complete wire object instead: no extra plaintext field, including
+        // inside a blob or client descriptor, may travel beside the sealed manifest.
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: book.requestBody) as? NSDictionary)
+        let expected: NSDictionary = [
+            "schema": ShareBookManifest.schemaVersion,
+            "requestID": decoded.requestID,
+            "encryptedManifest": decoded.encryptedManifest,
+            "blobs": book.manifest.blobs.mapValues { blob -> [String: Any] in
+                ["role": blob.role.rawValue, "bytes": blob.bytes, "sha256": blob.sha256]
+            },
+            "totalDurationSeconds": 3662,
+            "expiresInSeconds": 604_800,
+            "listenerCap": 10,
+            "client": ["platform": "macos", "appVersion": "1.0 (1)"]
+        ]
+        XCTAssertEqual(body, expected, "private metadata travels only inside the encryption")
         let open = try make(try chapters(), preview: BookPreview(title: "The Machine Stops", author: "E. M. Forster", from: "Ana"),
                             directory: "public")
         XCTAssertEqual(open.request.preview?.author, "E. M. Forster")
@@ -209,16 +222,16 @@ final class ShareBookClientTests: XCTestCase {
         let fragment = Base64URL.encode(key)
         let expected: [(ShareInvitation.Kind, String)] = [(.song, "s"), (.mixtape, "m"), (.book, "b")]
         for (kind, letter) in expected {
-            let invitation = ShareInvitation(id: id, key: key, kind: kind)
-            XCTAssertEqual(invitation.url().absoluteString, "https://batonmusic.app/\(letter)/\(id)#\(fragment)")
-            XCTAssertEqual(ShareInvitation(url: invitation.url()), invitation)
-            XCTAssertEqual(ShareInvitation(url: URL(string: "https://baton.tonebox.io/\(letter)/\(id)#\(fragment)")!)?.kind, kind)
+            let invitation = ShareInvitation(id: id, key: key, kind: kind, origin: URL(string: "https://batonmusic.app")!)
+            XCTAssertEqual(invitation.url(base: URL(string: "https://batonmusic.app")!).absoluteString, "https://batonmusic.app/\(letter)/\(id)#\(fragment)")
+            XCTAssertEqual(ShareInvitation(url: invitation.url(base: URL(string: "https://batonmusic.app")!)), invitation)
+            XCTAssertNil(ShareInvitation(url: URL(string: "https://baton.tonebox.io/\(letter)/\(id)#\(fragment)")!), "retired host is not trusted")
         }
-        XCTAssertEqual(ShareInvitation(id: id, key: key, kind: .song).browserURL.absoluteString,
+        XCTAssertEqual(ShareInvitation(id: id, key: key, kind: .song, origin: URL(string: "https://batonmusic.app")!).browserURL()!.absoluteString,
                        "https://batonmusic.app/s/\(id)?web=1#\(fragment)", "the song form is unchanged")
-        XCTAssertEqual(ShareInvitation(id: id, key: key, kind: .mixtape).browserURL.absoluteString,
+        XCTAssertEqual(ShareInvitation(id: id, key: key, kind: .mixtape, origin: URL(string: "https://batonmusic.app")!).browserURL()!.absoluteString,
                        "https://batonmusic.app/m/\(id)?web=1#\(fragment)", "the mixtape form is unchanged")
-        XCTAssertEqual(ShareInvitation(id: id, key: key, kind: .book).browserURL.absoluteString,
+        XCTAssertEqual(ShareInvitation(id: id, key: key, kind: .book, origin: URL(string: "https://batonmusic.app")!).browserURL()!.absoluteString,
                        "https://batonmusic.app/b/\(id)#\(fragment)")
         XCTAssertEqual(ShareInvitation(url: URL(string: "baton://share/\(id)#\(fragment)")!)?.kind, .song)
         XCTAssertEqual(ShareInvitation(url: URL(string: "baton://mixtape/\(id)#\(fragment)")!)?.kind, .mixtape)

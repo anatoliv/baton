@@ -539,10 +539,11 @@ final class ShareMixtapeClientTests: XCTestCase {
         var limits = ShareLimits.standard; limits.maxAudioBytes = 100
         XCTAssertThrowsError(try PreparedMixtape.make(tracks: [.init(audio: Data(repeating: 1, count: 30), metadata: .init(title: "A", durationSeconds: 1)), .init(audio: Data(repeating: 2, count: 30), metadata: .init(title: "B", durationSeconds: 1))], title: "Encrypted overhead", preview: nil, expiresInSeconds: 86400, playCap: 1, client: .init(platform: "macos", appVersion: "test"), limits: limits))
         let invitation = ShareInvitation(id: Base64URL.encode(Data(repeating: 7, count: 16)), key: prepared.key, kind: .mixtape)
-        XCTAssertEqual(ShareInvitation(url: invitation.url())?.kind, .mixtape)
-        XCTAssertEqual(invitation.browserURL.path, "/m/" + invitation.id)
-        XCTAssertTrue(invitation.browserURL.fragment == Base64URL.encode(prepared.key))
-        XCTAssertNil(ShareInvitation(url: invitation.browserURL))
+        XCTAssertEqual(ShareInvitation(url: invitation.url(base: base))?.kind, .mixtape)
+        let browserURL = try XCTUnwrap(invitation.browserURL(fallback: base))
+        XCTAssertEqual(browserURL.path, "/m/" + invitation.id)
+        XCTAssertTrue(browserURL.fragment == Base64URL.encode(prepared.key))
+        XCTAssertNil(ShareInvitation(url: browserURL))
         XCTAssertFalse(invitation.description.contains(Base64URL.encode(prepared.key)))
         for prefix in ["https://foreign.invalid/m/", "https://batonmusic.app/m/%41", "https://user@batonmusic.app/m/"] { XCTAssertNil(ShareInvitation(url: URL(string: prefix + invitation.id)!)) }
         XCTAssertEqual(ShareInvitation(url: URL(string: "baton://mixtape/" + invitation.id)!)?.kind, .mixtape)

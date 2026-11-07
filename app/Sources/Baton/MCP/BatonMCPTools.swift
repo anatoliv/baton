@@ -127,7 +127,7 @@ enum BatonMCPToolCatalog {
             ),
             tool(
                 "music_share",
-                "Create a link a friend outside the home network can open to play one song in a browser, with no app and no account. The song is encrypted on this Mac and uploaded to Baton's share service; the key is in the link. Returns the link to send. Without `query`, shares the currently-playing track. Refuses until the owner has shared a song once from Baton itself, so they have seen where a shared song goes. \(ShareToolHandoff.agentInstructions)",
+                "Create a link a friend outside the home network can open to play one song in a browser, with no app and no account. The song is encrypted on this Mac and uploaded to the share server set up in Settings → About → Sharing (it refuses, uploading nothing, when none is set); the key is in the link. Returns the link to send. Without `query`, shares the currently-playing track. Refuses until the owner has shared a song once from Baton itself, so they have seen where a shared song goes. \(ShareToolHandoff.agentInstructions)",
                 properties: [
                     "query": ["type": "string", "description": "Song to share. Uses the top search match. Omit for the current track."],
                     "note": ["type": "string", "description": "A short note shown with the song, up to 280 characters."],
@@ -245,6 +245,19 @@ enum BatonMCPToolCatalog {
                 "Arm a sleep timer that pauses playback after `minutes`, or cancel it. Pass null or 0 to cancel.",
                 properties: [
                     "minutes": ["type": "integer", "description": "Minutes until playback pauses. Null or 0 cancels any armed timer."],
+                ],
+                required: []
+            ),
+            tool(
+                "sound_machine",
+                "Baton's Sound Machine: a steady sound (\(SoundMachineSound.allCases.map(\.rawValue).joined(separator: ", "))) or a saved mix, played on its own or under the music for a while. It is separate from the queue and from the sleep timer. `action` start (the default), stop or status. Start takes `sound` or `mix` (else the last mix) and one of `minutes`, `until` (HH:MM) or `until_alarm`; with none, the last duration. `minutes` 0 keeps it playing. \(SoundMachineSound.recordingOnly.map(\.rawValue).sorted().joined(separator: ", ")) come from recordings that some builds leave out; starting one this build lacks returns an error and the sounds it has. `sound` also takes the name of one of the person's own sounds (Your Sounds; status lists them as `custom_sounds`); a built-in name wins over one of theirs.",
+                properties: [
+                    "action": ["type": "string", "enum": ["start", "stop", "status"], "description": "start (default), stop, or status."],
+                    "sound": ["type": "string", "description": "One sound: \(SoundMachineSound.allCases.map(\.rawValue).joined(separator: ", ")), or the name of one of the person's own sounds. Status lists the ones this build has and the person's own as custom_sounds."],
+                    "mix": ["type": "string", "description": "The name of a saved mix."],
+                    "minutes": ["type": "integer", "description": "How long to play. 0 keeps it playing."],
+                    "until": ["type": "string", "description": "Play until this time of day, HH:MM, 24-hour."],
+                    "until_alarm": ["type": "boolean", "description": "Play until the next Baton alarm."],
                 ],
                 required: []
             ),
@@ -523,6 +536,7 @@ enum BatonMCPToolCatalog {
             case "music_play_next": text = try await musicPlayNext(arguments, music)
             case "music_start_radio": text = try await musicStartRadio(arguments, music)
             case "music_sleep_timer": text = musicSleepTimer(arguments, music)
+            case "sound_machine": text = soundMachine(arguments, machine: music.soundMachine)
             case "music_set_eq": text = musicSetEq(arguments, music)
             case "music_set_crossfade": text = musicSetCrossfade(arguments, music)
             case "music_list_genres": text = try await musicListGenres(arguments)
@@ -1152,6 +1166,8 @@ enum BatonMCPToolCatalog {
     /// guard that matters is consent: an agent must never be the first thing to send a song off
     /// this Mac, so this refuses until the owner has shared once by hand and seen the disclosure.
     private static func musicShare(_ args: [String: Any], _ music: MusicModel) async throws -> String {
+        // No share server, no request of any kind (specs/self-hosted-services-gating.md).
+        guard SongSharing.shared.isSetUp else { throw BatonMCPToolError(message: SongSharing.notSetUpMessage) }
         guard SongSharing.hasSharedBefore else {
             throw BatonMCPToolError(message: SongSharing.consentRequiredMessage)
         }
@@ -1161,7 +1177,7 @@ enum BatonMCPToolCatalog {
         do {
             let record = try await SongSharing.shared.share(
                 song, options: options,
-                coverArtURL: song.coverArtID.flatMap { music.musicLibrary.coverArtURL(id: $0, size: 600) })
+                coverArtURL: SongSharing.artworkURL(for: song) { id, size in music.musicLibrary.coverArtURL(id: id, size: size) })
             return jsonText(ShareToolHandoff.result(
                 link: record.link, title: record.title, artist: record.artist,
                 expiresAt: record.expiresAt, recipient: try ShareToolHandoff.recipient(from: args)))
@@ -1496,6 +1512,90 @@ enum BatonMCPToolCatalog {
             out["minutes"] = minutes ?? 0
         }
         return jsonText(out)
+    }
+
+    /// The Sound Machine: start, stop or report, as the sheet does. Takes the
+    /// player rather than the model so a test can hand it one on throwaway storage.
+    static func soundMachine(_ args: [String: Any], machine: SoundMachinePlayer) -> String {
+        let action = optionalString(args, "action") ?? "start"
+        switch action {
+        case "stop":
+            machine.stop()
+        case "status":
+            break
+        case "start":
+            var rule = machine.store.rule
+            if let minutes = optionalInt(args, "minutes") {
+                rule = minutes <= 0 ? .keepPlaying : .minutes(minutes)
+            } else if let until = optionalString(args, "until") {
+                let parts = until.split(separator: ":").compactMap { Int($0) }
+                guard parts.count == 2, (0 ..< 24).contains(parts[0]), (0 ..< 60).contains(parts[1]) else {
+                    return jsonText(["error": "until must be HH:MM, 24-hour"])
+                }
+                rule = .untilTime(hour: parts[0], minute: parts[1])
+            } else if (args["until_alarm"] as? Bool) == true {
+                rule = .untilAlarm
+            }
+            if let name = optionalString(args, "mix") {
+                guard let mix = machine.store.mix(named: name) else {
+                    return jsonText(["error": "no saved mix named \(name)", "mixes": machine.store.mixes.map(\.name)])
+                }
+                guard machine.start(mix: mix, rule: rule) else {
+                    return jsonText(["error": machine.problem ?? "the mix could not start", "sounds": availableSoundNames(machine)])
+                }
+            } else if let raw = optionalString(args, "sound") {
+                // One of the person's own sounds by name; a built-in name wins.
+                if SoundMachineSound(rawValue: raw.lowercased()) == nil, let custom = machine.store.customSound(named: raw) {
+                    guard machine.start(source: custom.source, rule: rule) else {
+                        return jsonText(["error": machine.problem ?? "that sound could not start", "custom_sounds": customSoundNames(machine)])
+                    }
+                    if let problem = machine.problem { return jsonText(["error": problem]) }
+                    return soundMachineStatus(machine, action: action)
+                }
+                guard let sound = SoundMachineSound(rawValue: raw.lowercased()) else {
+                    return jsonText(["error": "unknown sound \(raw)", "sounds": availableSoundNames(machine),
+                                     "custom_sounds": customSoundNames(machine)])
+                }
+                guard machine.start(sound: sound, rule: rule) else {
+                    return jsonText(["error": machine.problem ?? sound.unavailableMessage, "sounds": availableSoundNames(machine)])
+                }
+            } else {
+                machine.start(layers: machine.store.layers, rule: rule)
+            }
+            if let problem = machine.problem { return jsonText(["error": problem]) }
+        default:
+            return jsonText(["error": "action must be start, stop or status"])
+        }
+        return soundMachineStatus(machine, action: action)
+    }
+
+    /// What `sound_machine` answers with. A layer of one of the person's sounds reads
+    /// `"sound": "custom"` with its `name`.
+    private static func soundMachineStatus(_ machine: SoundMachinePlayer, action: String) -> String {
+        var out: [String: Any] = [
+            "playing": machine.isPlaying,
+            "title": machine.title,
+            "layers": machine.layers.map { layer -> [String: Any] in
+                if let sound = layer.sound { return ["sound": sound.rawValue, "volume": layer.volume] }
+                return ["sound": "custom", "name": machine.name(of: layer.source), "volume": layer.volume]
+            },
+            "volume": machine.masterVolume,
+            "sounds": availableSoundNames(machine),
+            "custom_sounds": customSoundNames(machine),
+        ]
+        if action == "stop" { out["stopping"] = true }
+        if let endsAt = machine.endsAt { out["ends_at"] = ISO8601DateFormatter().string(from: endsAt) }
+        return jsonText(out)
+    }
+
+    /// The person's own sounds, by name, in the order added.
+    private static func customSoundNames(_ machine: SoundMachinePlayer) -> [String] {
+        machine.store.customSounds.map(\.name)
+    }
+
+    /// The sounds this build can play, in the grid's order.
+    private static func availableSoundNames(_ machine: SoundMachinePlayer) -> [String] {
+        SoundMachineSound.allCases.filter { machine.availableSounds.contains($0) }.map(\.rawValue)
     }
 
     /// Crossfade is a persisted playback preference, previously reachable only from Settings

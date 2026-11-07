@@ -75,7 +75,7 @@ public final class MusicDownloadStore {
     /// relaunch) is dropped rather than writing the old account back, even into a later
     /// download of the same song. Persisted, because the session outlives the process.
     @ObservationIgnored public static let purgeGenerationKey = "baton.downloads.purgeGeneration"
-    var purgeGeneration: Int { BatonStorage.defaults.integer(forKey: Self.purgeGenerationKey) }
+    var purgeGeneration: Int { defaults.integer(forKey: Self.purgeGenerationKey) }
 
     /// A downloaded track, resolved for display + playback by `downloadedItems()`.
     public struct DownloadItem: Identifiable, Hashable {
@@ -168,13 +168,13 @@ public final class MusicDownloadStore {
     }
 
     public var isUsingCustomFolder: Bool {
-        BatonStorage.defaults.string(forKey: Self.folderKey) != nil
+        defaults.string(forKey: Self.folderKey) != nil
     }
 
     /// The filename template (persisted). Only affects **future** downloads.
     public var filenameTemplate: String {
-        get { BatonStorage.defaults.string(forKey: Self.templateKey) ?? Self.defaultTemplate }
-        set { BatonStorage.defaults.set(newValue, forKey: Self.templateKey) }
+        get { defaults.string(forKey: Self.templateKey) ?? Self.defaultTemplate }
+        set { defaults.set(newValue, forKey: Self.templateKey) }
     }
 
     /// Whether downloaded audio is kept out of backups: true on the iPhone, false on the Mac
@@ -182,9 +182,16 @@ public final class MusicDownloadStore {
     /// excluded, because they are what names the files.
     @ObservationIgnored private let excludesAudioFromBackup: Bool
 
-    public init(excludesAudioFromBackup: Bool = BackupExclusion.appliesOnThisPlatform) {
+    /// Where this store's settings persist: `BatonStorage.defaults` in the app. A test passes a
+    /// throwaway suite, because in the app-hosted Mac tests that default is the owner's real
+    /// `io.tonebox.baton` domain, and a test folder written there replaces theirs (2026-10-22).
+    @ObservationIgnored private let defaults: UserDefaults
+
+    public init(excludesAudioFromBackup: Bool = BackupExclusion.appliesOnThisPlatform,
+                defaults: UserDefaults = BatonStorage.defaults) {
         self.excludesAudioFromBackup = excludesAudioFromBackup
-        let stored = BatonStorage.defaults.string(forKey: Self.folderKey)
+        self.defaults = defaults
+        let stored = defaults.string(forKey: Self.folderKey)
         directory = stored.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Self.defaultDirectory()
         ensureDirectoryAndRescan()
     }
@@ -193,13 +200,13 @@ public final class MusicDownloadStore {
     /// the "downloaded" set is re-scanned from the new folder + its manifest.
     public func setDownloadFolder(_ url: URL) {
         directory = url
-        BatonStorage.defaults.set(url.path, forKey: Self.folderKey)
+        defaults.set(url.path, forKey: Self.folderKey)
         ensureDirectoryAndRescan()
     }
 
     /// Revert to the default Application Support cache.
     public func resetDownloadFolder() {
-        BatonStorage.defaults.removeObject(forKey: Self.folderKey)
+        defaults.removeObject(forKey: Self.folderKey)
         directory = Self.defaultDirectory()
         ensureDirectoryAndRescan()
     }
@@ -581,7 +588,7 @@ public final class MusicDownloadStore {
         downloadedIDs.removeAll()
         saveManifest()
         saveMeta()
-        BatonStorage.defaults.set(purgeGeneration + 1, forKey: Self.purgeGenerationKey)
+        defaults.set(purgeGeneration + 1, forKey: Self.purgeGenerationKey)
         backgroundEngine?.cancelAll()
         inFlight.removeAll()
         downloadProgress.removeAll()
@@ -639,8 +646,8 @@ public final class MusicDownloadStore {
     /// least-recently-played downloads until the total fits.
     public static let storageCapKey = "baton.downloads.storageCapBytes"
     public var storageCapBytes: Int64 {
-        get { Int64(BatonStorage.defaults.integer(forKey: Self.storageCapKey)) }
-        set { BatonStorage.defaults.set(Int(newValue), forKey: Self.storageCapKey) }
+        get { Int64(defaults.integer(forKey: Self.storageCapKey)) }
+        set { defaults.set(Int(newValue), forKey: Self.storageCapKey) }
     }
 
     /// Pure LRU planner: which ids to evict so `items` fits under `capBytes`, dropping the

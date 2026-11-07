@@ -1,4 +1,5 @@
 import XCTest
+import BatonLiveTestSupport
 @testable import Baton
 @testable import BatonAgentKit
 
@@ -26,6 +27,31 @@ import XCTest
 /// passed on a command line is visible in `ps` to anyone on the machine.
 @MainActor
 final class RemoteAgentLiveTests: XCTestCase {
+    static var modelSession = LiveModelAdmission.session(metricsURL: nil)
+
+    static func turn(config: RemoteControlSettings.NaturalLanguageConfig,
+                     playerContext: String?) -> RemoteAgent.Turn {
+        { messages, tools in
+            try await guardedRequestTurn(messages, tools: tools, config: config,
+                playerContext: playerContext,
+                forceTool: RemoteAgent.forcesFirstToolCall && messages.last?.role == "user",
+                session: modelSession)
+        }
+    }
+
+    static func guardedRequestTurn(_ messages: [RemoteAgentMessage], tools: RemoteToolSchemas,
+                                   config: RemoteControlSettings.NaturalLanguageConfig,
+                                   playerContext: String?, forceTool: Bool,
+                                   session: URLSession) async throws -> RemoteAgentStep {
+        do {
+            return try await RemoteAgent.requestTurn(messages, tools: tools, config: config,
+                playerContext: playerContext, forceTool: forceTool, session: session)
+        } catch {
+            try skipIfRateLimited(error)
+            throw error
+        }
+    }
+
     private struct Live {
         var config: RemoteControlSettings.NaturalLanguageConfig
     }
@@ -56,6 +82,8 @@ final class RemoteAgentLiveTests: XCTestCase {
         // "more than 20% of ordinary messages did the wrong thing" about an agent nobody
         // had touched. An unreachable provider means *not measurable*, not broken — so it
         // skips, the way a missing config already did.
+        modelSession.invalidateAndCancel()
+        modelSession = LiveModelAdmission.session(metricsURL: json["admissionMetricsURL"])
         try skipUnlessReachable(base)
         try skipUnlessServing(base: base, key: key, model: config.model)
         return config
@@ -65,9 +93,10 @@ final class RemoteAgentLiveTests: XCTestCase {
     /// than hammering the provider and counting unavailable replies as wrong actions.
     /// Other provider errors still fail normally; no response body reaches the skip.
     static func skipIfRateLimited(_ error: Error) throws {
+        if error is XCTSkip { throw error }
         if let failure = error as? RemoteNaturalLanguage.Failure,
            case .http(status: 429, body: _) = failure {
-            throw XCTSkip("live provider rate-limited this run (HTTP 429); conversation quality was not measured")
+            throw XCTSkip("live test yielded (busy/unknown admission or HTTP 429); conversation quality was not measured")
         }
     }
 
@@ -80,17 +109,20 @@ final class RemoteAgentLiveTests: XCTestCase {
         guard let url = URL(string: base) else { throw XCTSkip("live base URL is not a URL: \(base)") }
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
+        request = try LiveModelAdmission.labeled(request)
         request.timeoutInterval = 5
 
         let semaphore = DispatchSemaphore(value: 0)
         var reachable = false
-        URLSession.shared.dataTask(with: request) { _, response, _ in
+        var failureReason = "no HTTP response"
+        URLSession.shared.dataTask(with: request) { _, response, error in
             reachable = response != nil
+            if let error = error as NSError? { failureReason = "\(error.domain) \(error.code)" }
             semaphore.signal()
         }.resume()
         _ = semaphore.wait(timeout: .now() + 8)
 
-        try XCTSkipIf(!reachable, "live provider at \(url.host ?? base) isn't answering — skipping rather than reporting a broken agent")
+        try XCTSkipIf(!reachable, "live provider readiness unavailable (\(failureReason)) — skipping rather than reporting a broken agent")
     }
 
     /// Skips unless the model can actually answer.
@@ -122,7 +154,9 @@ final class RemoteAgentLiveTests: XCTestCase {
 
         let semaphore = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var serving = false
-        URLSession.shared.dataTask(with: request) { data, response, _ in
+        nonisolated(unsafe) var yielded = false
+        modelSession.dataTask(with: request) { data, response, _ in
+            yielded = (response as? HTTPURLResponse)?.statusCode == 429
             if let http = response as? HTTPURLResponse, http.statusCode == 200,
                let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 serving = json["choices"] != nil
@@ -131,35 +165,14 @@ final class RemoteAgentLiveTests: XCTestCase {
         }.resume()
         _ = semaphore.wait(timeout: .now() + 35)
 
+        try XCTSkipIf(yielded, "live test yielded to app traffic or unknown admission; no quality measurement")
         try XCTSkipIf(!serving,
                       "live provider is up but not serving \(model) yet (still loading?) — "
                       + "skipping rather than reporting a broken agent")
     }
 
     private func live() throws -> Live {
-        // Same opt-in and the same reachability skip as the shared helper.
-        _ = try Self.liveConfig()
-        let path = NSHomeDirectory() + "/.baton-live-agent.json"
-        try XCTSkipIf(
-            !FileManager.default.fileExists(atPath: path),
-            "live model not configured — see the doc comment"
-        )
-
-        guard let data = FileManager.default.contents(atPath: path),
-              let json = try JSONSerialization.jsonObject(with: data) as? [String: String],
-              let base = json["base"], let key = json["key"]
-        else {
-            throw XCTSkip("live config at \(path) is unreadable or missing base/key")
-        }
-
-        var config = RemoteControlSettings.NaturalLanguageConfig()
-        config.isEnabled = true
-        config.isAgentEnabled = true
-        config.baseURL = base
-        config.apiKey = key
-        config.model = json["model"] ?? "chat"
-        config.provider = (json["provider"] == "anthropic") ? .anthropic : .openAICompatible
-        return Live(config: config)
+        Live(config: try Self.liveConfig())
     }
 
     /// A stand-in for the real library that reproduces the exact bug this work
@@ -221,6 +234,31 @@ final class RemoteAgentLiveTests: XCTestCase {
         XCTFail("three consecutive live attempts failed — \(lastFailure ?? "unknown")")
     }
 
+    func testLibraryQuestionsDoNotBecomePlaybackAgainstARealModel() async throws {
+        let live = try live()
+        let playbackTools: Set<String> = ["music_play", "music_build_mix", "music_start_radio",
+                                          "music_queue_add", "music_play_playlist", "music_resume"]
+        for message in ["find lazy music", "what's playing?"] {
+            var calls: [RemoteToolCall] = []
+            let outcome = try await RemoteAgent.run(
+                message: message, history: [], playerContext: "Player state: nothing is playing.",
+                config: live.config,
+                tools: RemoteAgent.toolSchemas(definitions: BatonMCPToolCatalog.definitions()),
+                runTool: libraryToolRunner { calls.append($0) },
+                turn: Self.turn(config: live.config, playerContext: "Player state: nothing is playing.")
+            )
+            XCTAssertFalse(calls.contains { playbackTools.contains($0.name) }, message)
+            if let choice = outcome.choice {
+                for option in choice.options {
+                    if case let .tool(call) = RemoteCommandParser.parse(option.command) {
+                        XCTAssertFalse(playbackTools.contains(call.name), "a question must not offer automatic playback")
+                    }
+                }
+            }
+            XCTAssertFalse(outcome.text.isEmpty)
+        }
+    }
+
     /// One sample of the recovery scenario. Returns nil on success, or the
     /// reason it fell short. Only genuinely nondeterministic expectations are
     /// returned as retryable; the mechanical ones still assert immediately,
@@ -236,7 +274,8 @@ final class RemoteAgentLiveTests: XCTestCase {
             playerContext: "Player state: nothing is playing right now.",
             config: live.config,
             tools: RemoteAgent.toolSchemas(definitions: BatonMCPToolCatalog.definitions()),
-            runTool: libraryToolRunner { calls.append($0) }
+            runTool: libraryToolRunner { calls.append($0) },
+            turn: Self.turn(config: live.config, playerContext: "Player state: nothing is playing right now.")
         )
 
         let trace = calls.map { call -> String in
@@ -301,10 +340,11 @@ final class RemoteAgentLiveTests: XCTestCase {
                 // Mirror production: the first turn forces a tool call. Without
                 // that this can answer text-only, which sends the loop down the
                 // follow-through path and never builds the transcript under test.
-                let step = try await RemoteAgent.requestTurn(
+                let step = try await Self.guardedRequestTurn(
                     messages, tools: tools, config: live.config,
                     playerContext: "Player state: nothing is playing right now.",
-                    forceTool: messages.last?.role == "user"
+                    forceTool: messages.last?.role == "user",
+                    session: Self.modelSession
                 )
                 if turns > 1 {
                     // Getting here at all proves the provider accepted a

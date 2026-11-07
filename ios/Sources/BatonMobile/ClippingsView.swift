@@ -29,6 +29,7 @@ struct ClippingsView: View {
 
     @State private var status: String?
     @State private var filter = ""
+    @State private var settingUpServer = false
 
     private var store: ClippingStore { model.clippings }
     /// The readings, filtered by what is said and what they are called, through the shared
@@ -49,18 +50,31 @@ struct ClippingsView: View {
         .init(label: "Clippings", kind: .liked, id: nil)
     }
 
+    /// The empty list's words (Lane B): clippings travel through a Baton server, and a phone
+    /// with none says that it isn't set up rather than implying one exists.
+    static func emptyDescription(serverSetUp: Bool, documentsOn: Bool) -> String {
+        let books = documentsOn ? " Books made from documents are in Books." : ""
+        guard serverSetUp else {
+            return "Clippings kept on your Mac reach this iPhone through a Baton server you run, which isn't set up yet (Settings → Baton Server)." + books
+        }
+        return "On your Mac, read something aloud and choose File → Keep Reading in Clippings. It arrives here through your Baton server." + books
+    }
+
     var body: some View {
         List {
             if !hasReadings {
                 Section {
-                    ContentUnavailableView(
-                        "No clippings yet",
-                        systemImage: "waveform.circle",
-                        description: Text("On your Mac, read something aloud and choose "
-                                          + "File → Keep Reading in Clippings. It arrives here "
-                                          + "through your Baton server."
-                                          + (model.documentsSwitch.isOn ? " Books made from documents are in Books." : ""))
-                    )
+                    ContentUnavailableView {
+                        Label("No clippings yet", systemImage: "waveform.circle")
+                    } description: {
+                        Text(Self.emptyDescription(serverSetUp: model.books.isConfigured,
+                                                   documentsOn: model.documentsSwitch.isOn))
+                    } actions: {
+                        if !model.books.isConfigured {
+                            Button("Set Up Baton Server…") { settingUpServer = true }
+                                .accessibilityIdentifier("clippings-set-up-server")
+                        }
+                    }
                 }
             } else {
                 Section {
@@ -79,6 +93,9 @@ struct ClippingsView: View {
             }
         }
         .navigationTitle("Clippings")
+        .sheet(isPresented: $settingUpServer) {
+            NavigationStack { BatonServerSettingsView(config: model.agentConfig, model: model) }
+        }
         .searchable(text: $filter, prompt: "Filter clippings")
         .onChange(of: filter, initial: true) { _, text in
             model.clippingSearch.follow(store)

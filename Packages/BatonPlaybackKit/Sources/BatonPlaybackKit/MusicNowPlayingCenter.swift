@@ -178,6 +178,35 @@ public final class MusicNowPlayingCenter {
         loadArtworkIfNeeded(url: artworkURL)
     }
 
+    /// Shows something other than a track as playing (the Sound Machine): a title and a line under
+    /// it, its length and time left when it has an end (live, with none), no artwork, no skip.
+    /// Forgets the track's artwork so the next track push fetches it again.
+    public func updateStandIn(title: String, subtitle: String, startedAt: Date, endsAt: Date?) {
+        artworkTask?.cancel()
+        artworkURL = nil
+        lastArtwork = nil
+        let center = MPNowPlayingInfoCenter.default()
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: title,
+            MPMediaItemPropertyArtist: subtitle,
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+        ]
+        if let endsAt, endsAt > startedAt {
+            info[MPMediaItemPropertyPlaybackDuration] = endsAt.timeIntervalSince(startedAt)
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = max(0, Date().timeIntervalSince(startedAt))
+        } else {
+            info[MPNowPlayingInfoPropertyIsLiveStream] = true
+        }
+        center.nowPlayingInfo = info
+        let commands = MPRemoteCommandCenter.shared()
+        commands.skipForwardCommand.isEnabled = false
+        commands.skipBackwardCommand.isEnabled = false
+        commands.likeCommand.isActive = false
+        #if os(macOS)
+        center.playbackState = .playing
+        #endif
+    }
+
     /// Pure mapping of a track + transport state to the Now Playing info dictionary (artwork is
     /// merged in asynchronously by `loadArtworkIfNeeded`, so it isn't included here). Factored out
     /// of `update` so the key mapping — title/artist/album, duration only when known, a clamped

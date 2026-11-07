@@ -234,13 +234,36 @@ struct MobileSettingsView: View {
                     Text("Music server")
                 } footer: {
                     // Two servers, two names. This is the one that holds the library;
-                    // the Baton server (books, shared place and settings) is under Music Friend.
+                    // the Baton server (books, shared place and settings) has its own Baton Server row below.
                     SettingsFooter(
                         text: (model.isDemoMode
                                ? "You're listening to the sample tracks built into Baton. "
                                  + "Connect your music server, such as Navidrome, to play your own library. "
                                : "Your music server holds your library. ")
-                            + "Your Baton server, for books and keeping your devices in step, is set up under Music Friend. Both can be the same machine.",
+                            + "Your Baton server, for books and keeping your devices in step, is set up under Baton Server below. Both can be the same machine.",
+                        topic: SettingsHelpTopic.twoServers,
+                        onOpenHelp: { showsHelp = true }
+                    )
+                }
+
+                // The Baton server on its own row, independent of the music friend: books, your
+                // place in a book, shared settings and files for your Mac all use it, and the
+                // friend's "Baton server" route reads the same fields (Lane B,
+                // specs/self-hosted-services-gating.md).
+                Section {
+                    NavigationLink {
+                        BatonServerSettingsView(config: model.agentConfig, model: model)
+                    } label: {
+                        LabeledContent {
+                            Text(BatonServerSettingsView.summary(model.agentConfig)).foregroundStyle(.secondary)
+                        } label: {
+                            Label("Baton Server", systemImage: "server.rack")
+                        }
+                    }
+                    .accessibilityIdentifier("settings-baton-server")
+                } footer: {
+                    SettingsFooter(
+                        text: "Optional. A Baton server you run makes books, keeps your place and settings in step between devices, and carries files to your Mac. Until one is set up, nothing is sent anywhere.",
                         topic: SettingsHelpTopic.twoServers,
                         onOpenHelp: { showsHelp = true }
                     )
@@ -588,9 +611,20 @@ struct MobileSettingsView: View {
                     Text("Send your plays to ListenBrainz and Last.fm. Your music server's own play counts need no setup.")
                 }
 
-                // The songs this phone has shared, who listened, and revoke or extend
-                // (docs/plan-song-sharing.md). The same list the Mac shows.
+                // Sharing: the share server this phone shares through (none until one is set,
+                // specs/self-hosted-services-gating.md), and the songs it has shared, who
+                // listened, and revoke or extend (docs/plan-song-sharing.md), as on the Mac.
                 Section {
+                    NavigationLink {
+                        ShareServerSettingsView()
+                    } label: {
+                        LabeledContent {
+                            Text(SongSharing.configuredServer()?.host ?? "Not set up").foregroundStyle(.secondary)
+                        } label: {
+                            Label("Share Server", systemImage: "server.rack")
+                        }
+                    }
+                    .accessibilityIdentifier("settings-share-server")
                     NavigationLink {
                         SharedLinksView()
                     } label: {
@@ -601,8 +635,15 @@ struct MobileSettingsView: View {
                             Label("Shared Links", systemImage: "square.and.arrow.up")
                         }
                     }
+                } header: {
+                    Text("Sharing")
                 } footer: {
-                    Text("Links to songs you've shared with friends outside your network. Each one is encrypted and ends on its own.")
+                    SettingsFooter(
+                        text: "Sharing a song with a friend outside your network needs a share server of your own. "
+                            + "Shared Links lists what you've shared; each link is encrypted and ends on its own.",
+                        topic: SettingsHelpTopic.shareServer,
+                        onOpenHelp: { showsHelp = true }
+                    )
                 }
 
                 Section {

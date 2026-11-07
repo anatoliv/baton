@@ -256,19 +256,7 @@ struct FullPlayerView: View {
                         artwork(for: song)
 
                         VStack(spacing: 4) {
-                            Text(DisplayName.title(song.title))
-                                .font(.title3.weight(.semibold))
-                                .multilineTextAlignment(.center)
-                                .foregroundStyle(.white)
-                            // Absent, not blank. An `Text("")` still takes its frame and the
-                            // stack's spacing, so a placeholder artist left a gap where the
-                            // word "Unknown" had been — which reads as a layout bug rather
-                            // than as a track that simply has no artist.
-                            if let artist = DisplayName.artist(song.artist) {
-                                Text(artist)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.white.opacity(0.65))
-                            }
+                            PlayerTrackHeading(title: song.title, artist: song.artist)
                             // "Waiting for chapter 3" while a book's next chapter is still on
                             // its way, or why the book stopped there.
                             if let note = model.music.continuationNote {
@@ -379,6 +367,7 @@ struct FullPlayerView: View {
         }
         .songSharePresenter(model: model)
         .alarmSheetPresenter(model.alarms)
+        .soundMachineSheetPresenter(model.soundMachine)
         .alarmRingingOverlay(model.alarms)
     }
 
@@ -438,9 +427,7 @@ struct FullPlayerView: View {
             // Shrinks as text grows. At the largest accessibility sizes a fixed 272pt
             // cover plus grown labels and two rows of controls simply does not fit a
             // phone, and what fell off the bottom was the transport.
-            .frame(width: side, height: side)
-            .clipShape(RoundedRectangle(cornerRadius: 20))
-            .shadow(color: Color.playingGlowTint(accent), radius: 24, y: 8)
+            .modifier(PlayerArtworkStyle(side: side, accent: accent))
             // The heart belongs to the artwork, as it does on the Mac — a corner badge on
             // the cover rather than one more grey glyph in a row of five. Applied after
             // the clip so it sits on the corner of the image; inside the scale effect so
@@ -553,8 +540,7 @@ struct FullPlayerView: View {
             Button {
                 model.music.isPlaying ? model.music.pause() : model.music.resume()
             } label: {
-                Image(systemName: model.music.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 66))
+                PlayerPlayPauseIcon(isPlaying: model.music.isPlaying)
                     .foregroundStyle(.white)
             }
             .frame(maxWidth: .infinity)
@@ -709,6 +695,13 @@ struct FullPlayerView: View {
                 .frame(width: 44, height: 24)
                 .frame(maxWidth: .infinity)
 
+            // The Sound Machine, beside the clock and the moon.
+            SoundMachineButton {
+                Image(systemName: model.soundMachine.isPlaying ? "waveform.circle.fill" : "waveform.circle")
+                    .foregroundStyle(model.soundMachine.isPlaying ? accent : .white.opacity(0.6))
+            }
+            .frame(maxWidth: .infinity)
+
             // Alarm and Timer, beside the moon that stops music.
             AlarmClockButton {
                 Image(systemName: alarmActive ? "alarm.fill" : "alarm")
@@ -747,6 +740,7 @@ struct FullPlayerView: View {
 /// these, and they are the Mac's.
 struct SleepTimerMenu<Label: View>: View {
     let model: MobileModel
+    @Environment(\.presentSoundMachine) private var presentSoundMachine
     @ViewBuilder var label: () -> Label
 
     var body: some View {
@@ -767,6 +761,8 @@ struct SleepTimerMenu<Label: View>: View {
             Section {
                 AlarmMenuItems(choice: MobileAlarms.nowPlaying(model))
             }
+            // A steady sound that plays on after the music stops.
+            SoundMachineMenuItems(player: model.soundMachine, open: presentSoundMachine)
         } label: {
             label()
         }
@@ -913,6 +909,7 @@ struct QueueSheet: View {
         }
         .songSharePresenter(model: model)
         .alarmSheetPresenter(model.alarms)
+        .soundMachineSheetPresenter(model.soundMachine)
     }
 }
 
@@ -1025,6 +1022,7 @@ struct RelatedSheet: View {
         }
         .songSharePresenter(model: model)
         .alarmSheetPresenter(model.alarms)
+        .soundMachineSheetPresenter(model.soundMachine)
     }
 }
 

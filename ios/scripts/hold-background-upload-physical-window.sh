@@ -60,21 +60,34 @@ while :; do
     printf '{"holdDeadlineExceeded":true,"coordinatorReconciliationRequired":true,"guardsRetained":true}\n' \
       > "$window/expired.json" || retain
   fi
-  # Coordinator writes this only after actual TestFlight restore/readback AND
-  # owned CLI cleanup. It is a confirmation, never proof obtained by this shell.
-  # Exact live holder PID and fresh private window prevent stale/reused signals.
-  if python3 -B - "$window/restore-complete" "$$" <<'PY'
+  # These are coordinator confirmations, never proof obtained by this shell.
+  # Once device admission starts, actual restore/readback AND owned CLI cleanup
+  # remain mandatory. Before its first device action the caller must create
+  # device-admission-started, and must never remove it from this attempt.
+  # A zero-admission abort confirms no caller was admitted or remains pending;
+  # it must not invent a TestFlight restoration that did not happen.
+  release_reason=$(python3 -B - "$window" "$$" <<'PY'
 import os,stat,sys
 from pathlib import Path
-try:
-    p=Path(sys.argv[1]); s=p.lstat()
-    assert stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid()
-    assert stat.S_IMODE(s.st_mode)==0o600 and s.st_size<=128
-    assert p.read_bytes()==('restored-and-owned-cleanup-verified:'+sys.argv[2]+'\n').encode()
-except Exception:
+window=Path(sys.argv[1])
+def confirmed(name,prefix):
+    try:
+        p=window/name; s=p.lstat()
+        assert stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid()
+        assert stat.S_IMODE(s.st_mode)==0o600 and s.st_size<=128
+        return p.read_bytes()==(prefix+sys.argv[2]+'\n').encode()
+    except Exception:
+        return False
+if confirmed('restore-complete','restored-and-owned-cleanup-verified:'):
+    print('restore')
+elif not any(os.path.lexists(window/name) for name in ('device-admission-started','admission.json')) and confirmed(
+        'pre-install-abort-complete','no-device-admission-and-owned-cleanup-verified:'):
+    print('pre-install-abort')
+else:
     raise SystemExit(1)
 PY
-  then
+  ) || release_reason=''
+  if [ -n "$release_reason" ]; then
     # Use ordinary own-release only, and fail closed on changed/unreadable ownership.
     [ "$PROBE_LOCK_HELD" = 1 ] && [ -n "$GATE_LOCK_HELD" ] &&
       [ "$(cut -d' ' -f1 "$PROBE_LOCK/owner" 2>/dev/null)" = "$$" ] &&
@@ -82,7 +95,10 @@ PY
     probe_lock_release || retain
     gate_lock_release || retain
     [ ! -e "$PROBE_LOCK" ] && [ -f "$GATE_LOCK" ] && [ ! -s "$GATE_LOCK" ] || retain
-    printf '{"releasedAfterRestoreSignal":true,"ownedCleanupConfirmed":true}\n' \
+    restored=true; before_admission=false
+    if [ "$release_reason" = pre-install-abort ]; then restored=false; before_admission=true; fi
+    printf '{"releasedAfterRestoreSignal":%s,"releasedBeforeDeviceAdmission":%s,"ownedCleanupConfirmed":true}\n' \
+      "$restored" "$before_admission" \
       > "$window/released.json" || retain
     exit 0
   fi

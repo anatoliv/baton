@@ -22,7 +22,7 @@ public final class ShareContactClient: @unchecked Sendable {
     private let secret: String
     private let session: URLSession
     private let ownsSession: Bool
-    public init(base: URL = ShareLink.defaultBase, secret: String, session: URLSession? = nil) {
+    public init(base: URL, secret: String, session: URLSession? = nil) {
         self.base = base
         self.secret = secret
         ownsSession = session == nil
@@ -57,9 +57,8 @@ public final class ShareContactClient: @unchecked Sendable {
     }
     private func perform<T: Decodable>(_ endpoint: String, purpose: String, include: [String] = [],
                                        body: [String: Any]) async throws -> T {
-        guard base.scheme == "https", ["batonmusic.app", "baton.tonebox.io"].contains(base.host ?? ""),
-              base.port == nil || base.port == 443, base.user == nil, base.password == nil,
-              base.query == nil, base.fragment == nil, base.path.isEmpty || base.path == "/" else { throw Failure.invalid }
+        // The user's own share server, the only place the install secret goes: HTTPS, an origin.
+        guard base.scheme == "https", ShareServer.isUsableBase(base) else { throw Failure.invalid }
         let grant: Grant = try await request("/v1/share/contact/authorization", body: ["purpose": purpose, "include": include])
         var privateBody = body
         privateBody["authorization"] = grant.authorization

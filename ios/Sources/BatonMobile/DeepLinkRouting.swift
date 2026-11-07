@@ -46,16 +46,14 @@ extension MobileModel {
     @MainActor
     func open(_ link: BatonDeepLink, incomingShareSceneID scene: UUID? = nil) async -> DeepLinkOutcome {
         switch link {
-        case let .share(id, key), let .mixtape(id, key):
+        case .share, .mixtape:
             // Internal callers must name their recipient scene; never broadcast a key.
-            guard let scene else { return .shareSceneUnavailable }
-            let kind: ShareInvitation.Kind
-            if case .mixtape = link { kind = .mixtape } else { kind = .song }
-            let invitation = ShareInvitation(id: id, key: key, kind: kind)
+            guard let scene, let invitation = link.invitation else { return .shareSceneUnavailable }
             if incomingShare != invitation || incomingShareSceneID != scene {
                 incomingShareSceneID = scene
                 incomingShare = invitation
             }
+            ImportLifecycleTrace.record(.shareOffered)
             return .handled
         case .presentPlayer:
             requestFullPlayer()

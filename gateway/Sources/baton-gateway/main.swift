@@ -42,6 +42,12 @@ import Foundation
 //   BATON_BOOKS_MAX_BYTES     space for rendered books (default 4 GiB)
 //   BATON_BOOKS_KEEP_FINISHED_DAYS  how long a finished book's audio stays (default 30)
 //   BATON_FFMPEG          ffmpeg to encode chapters with (default: from PATH)
+//   BATON_IMPORT_DIRECTORY  the folder inside Navidrome's music folder that added tracks are written
+//                         to; unset = adding music is off (`LibraryImportService`, specs/add-music.md)
+//   BATON_IMPORT_MAX_BYTES  the largest track accepted (default 100 MB, at most 200 MB)
+//   BATON_APNS_KEY_FILE   the APNs .p8 auth key, owner-only (chmod 600); with BATON_APNS_KEY_ID and
+//                         BATON_APNS_TEAM_ID (and optionally BATON_APNS_TOPIC, BATON_APNS_ENVIRONMENT)
+//                         turns on the book-ready push (`BookPushConfig`)
 
 let env = ProcessInfo.processInfo.environment
 
@@ -163,11 +169,35 @@ for problem in ttsConfig.problems { FileHandle.standardError.write(Data("TTS: \(
 let ttsEndpoints = ttsConfig.endpoints
 let synthesizer = HTTPSpeechSynthesizer(endpoints: ttsEndpoints)
 let ffmpegPath = FFmpegMuxer.locate(env["BATON_FFMPEG"] ?? "ffmpeg")
+
+/// "Chapter 1 is ready" pushed to the phone that sent the book (specs/book-ready-push.md). Off
+/// without the BATON_APNS_* settings and an owner-only key file; the phone then learns as before.
+let bookPushLog: @Sendable (String) -> Void = { FileHandle.standardOutput.write(Data(($0 + "\n").utf8)) }
+let bookPushStore = BookPushStore(directory: stateFileURL.deletingLastPathComponent()
+    .appendingPathComponent("push", isDirectory: true), log: bookPushLog)
+let bookPush: BookPush
+switch BookPushConfig.load(env) {
+case let .on(credentials):
+    do {
+        bookPush = BookPush(store: bookPushStore, sender: try APNsBookPushSender(credentials: credentials),
+                            environment: credentials.environment, log: bookPushLog,
+                            jobExists: { bookStore.load($0) != nil })
+        bookPushLog("book push: on (\(credentials.environment.rawValue), topic \(credentials.topic))")
+    } catch {
+        bookPush = BookPush(store: bookPushStore, sender: nil, log: bookPushLog)
+        bookPushLog("book push: off (the APNs key or IDs were refused)")
+    }
+case let .off(problem):
+    bookPush = BookPush(store: bookPushStore, sender: nil, log: bookPushLog)
+    bookPushLog("book push: off" + (problem.map { " (\($0))" } ?? " (no APNs key set up)"))
+}
+
 let bookRenderer: BookRenderer? = ffmpegPath.map { path in
     BookRenderer(store: bookStore, cacheDirectory: booksDirectory.appendingPathComponent("cache", isDirectory: true),
                  synthesizer: synthesizer, muxer: FFmpegMuxer(executable: path),
                  concurrency: Int(env["BATON_RENDER_CONCURRENCY"] ?? "") ?? 2,
-                 log: { FileHandle.standardOutput.write(Data(($0 + "\n").utf8)) })
+                 log: { FileHandle.standardOutput.write(Data(($0 + "\n").utf8)) },
+                 chapterReady: { id, index in Task { await bookPush.chapterReady(jobID: id, chapterIndex: index) } })
 }
 let books = BookRoutes(renderer: bookRenderer, store: bookStore, synthesizer: synthesizer,
                        unavailableReason: ffmpegPath == nil ? "ffmpeg is not installed on the gateway" : nil,
@@ -177,13 +207,26 @@ let books = BookRoutes(renderer: bookRenderer, store: bookStore, synthesizer: sy
                            source: BookCompletionRoute.source(provider: env["BATON_LLM_PROVIDER"], baseURL: llmConfig.baseURL,
                                                               model: llmConfig.model),
                            apiKey: llmConfig.apiKey.isEmpty ? nil : llmConfig.apiKey,
-                           declaredLocal: env["BATON_LLM_LOCAL"] == "1"))
+                           declaredLocal: env["BATON_LLM_LOCAL"] == "1"),
+                       push: bookPush)
 if let bookRenderer {
     Task { await bookRenderer.startIfNeeded() }   // resumes any book left unfinished
     FileHandle.standardOutput.write(Data("books: \(booksDirectory.path), TTS \(Dictionary(ttsEndpoints.map { ($0.engine, $0.baseURL.absoluteString) }, uniquingKeysWith: { a, _ in a }))\n".utf8))
 } else {
     FileHandle.standardOutput.write(Data("books: off (ffmpeg not found)\n".utf8))
 }
+
+/// Add music (specs/add-music.md). Off until BATON_IMPORT_DIRECTORY names a folder inside the
+/// music folder; the scan goes to NAVIDROME_URL with this server's own NAVIDROME_USER sign-in.
+let importSetup = LibraryImportService.Config.load(env)
+if let problem = importSetup.problem { FileHandle.standardError.write(Data("library import: \(problem)\n".utf8)) }
+let imports = LibraryImportService(
+    config: importSetup.config,
+    token: token,
+    indexURL: stateFileURL.deletingLastPathComponent().appendingPathComponent("library-imports.json"),
+    musicServer: serverURL,
+    scanSignIn: .init(user: user, password: password))
+FileHandle.standardOutput.write(Data((imports.summary + "\n").utf8))
 
 let routes = GatewayRoutes(
     token: token,
@@ -195,7 +238,8 @@ let routes = GatewayRoutes(
     fileStore: fileStore,
     surface: surface,
     llmConfig: llmConfig,
-    books: books
+    books: books,
+    imports: imports
 )
 let router = routes.router()
 
@@ -205,7 +249,14 @@ FileHandle.standardOutput.write(Data("state file: \(stateFileURL.path)\n".utf8))
 // The transport logs every response it sends, uploads included. It used to be
 // wrapped around the router, which the streaming upload never reaches — so the one route that
 // writes caller-controlled bytes to disk before checking a token left no trace at all.
-try DefaultTransport(stagingDirectory: uploadStagingDirectory).serve(port: port) { request in
+// Imports stream to disk under their own cap, only while importing is on and only for a caller
+// holding the token; the predicate and the cap are the service's own, so the socket tests run
+// this exact wiring.
+try DefaultTransport(
+    stagingDirectory: uploadStagingDirectory,
+    streamsBody: imports.streamingPredicate,
+    bodyLimit: imports.bodyLimit
+).serve(port: port) { request in
     await router.dispatch(request)
 } upload: { request, staged in
     await routes.handleUpload(request, staged)

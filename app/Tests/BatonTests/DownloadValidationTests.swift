@@ -89,7 +89,9 @@ final class DownloadValidationTests: XCTestCase {
         }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [NavidromeMockURLProtocol.self]
-        let store = MusicDownloadStore()
+        // A throwaway settings suite: in this app-hosted target the default is the owner's
+        // real io.tonebox.baton domain, and this folder would replace their download folder.
+        let store = MusicDownloadStore(defaults: ThrowawayDefaults.make("download-validation"))
         store.setDownloadFolder(FileManager.default.temporaryDirectory.appendingPathComponent("dl-\(UUID().uuidString)"))
         store.urlSession = URLSession(configuration: config)
         return store

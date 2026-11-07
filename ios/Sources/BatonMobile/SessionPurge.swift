@@ -73,7 +73,8 @@ enum SessionPurge {
         // This phone's book storage: its rules, the books marked Keep and the suggestions
         // already answered (M6.3 to M6.5). Gone with the books they were about.
         BookStorage.settingsKey,
-    ]
+        // The book-ready push: this install's id to the old server and what it last accepted.
+    ] + BookPushRegistration.keys
 
     /// Clears the account's stores without needing a live `MobileModel`.
     ///
@@ -286,6 +287,9 @@ enum SessionPurge {
         if !keepDownloads {
             removeAllClippings(model.clippings)
         }
+        // The book-ready push: tell the old server to forget this device, with the client made
+        // while its token still exists, and forget this install's id (specs/book-ready-push.md).
+        BookPushRegistration.shared.forget(client: model.gatewayBookClient())
         // Books: their records and covers follow Keep downloads; hidden marks and the deletes
         // owed to the old server always go.
         purgeBooks(model.books, covers: model.covers.store, directory: BatonStorage.supportSubdirectory("Books"),

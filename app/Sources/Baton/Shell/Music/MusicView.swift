@@ -218,7 +218,7 @@ struct MusicView: View {
     }
 
     enum MusicTab: String, CaseIterable, Identifiable {
-        case home, search, mixes, albums, artists, playlists, starred, later, clippings, books, history, podcasts, radio, downloads, folders
+        case home, search, mixes, albums, artists, playlists, starred, later, clippings, books, history, podcasts, radio, downloads, addedMusic, folders
         var id: String {
             rawValue
         }
@@ -239,6 +239,7 @@ struct MusicView: View {
             case .podcasts: "Podcasts"
             case .radio: "Radio"
             case .downloads: "Downloads"
+            case .addedMusic: "Added Music"
             case .folders: "Folders"
             }
         }
@@ -259,6 +260,7 @@ struct MusicView: View {
             case .podcasts: "mic.fill"
             case .radio: "dot.radiowaves.left.and.right"
             case .downloads: "arrow.down.circle"
+            case .addedMusic: "laptopcomputer"
             case .folders: "folder"
             }
         }
@@ -280,7 +282,7 @@ struct MusicView: View {
             case .starred: "7"
             case .history: "8"
             case .later: "9"
-            case .clippings, .books, .podcasts, .radio, .downloads, .folders: nil
+            case .clippings, .books, .podcasts, .radio, .downloads, .addedMusic, .folders: nil
             }
         }
     }
@@ -333,10 +335,12 @@ struct MusicView: View {
 
     /// The sections that work with no music server. Everything else shows the connect prompt in
     /// its place, so the rail stays the same shape. Books play from disk as clippings do.
-    static func worksWithoutServer(_ tab: MusicTab) -> Bool { tab == .clippings || tab == .books }
+    /// Added Music plays from disk too (specs/add-music.md).
+    static func worksWithoutServer(_ tab: MusicTab) -> Bool { tab == .clippings || tab == .books || tab == .addedMusic }
 
     private var showsSections: Bool {
-        Self.showsSections(serverConfigured: library.isConfigured, hasClippings: !model.clippings.items.isEmpty,
+        Self.showsSections(serverConfigured: library.isConfigured,
+                           hasClippings: !model.clippings.items.isEmpty || !model.addedMusic.items.isEmpty,
                            documentsOn: model.documentsSwitch.isOn)
     }
 
@@ -505,10 +509,25 @@ struct MusicView: View {
         // "Share…": the composer for a link a friend outside the LAN can play.
         .sheet(item: shareSongBinding) { song in
             ShareSongSheet(song: song,
-                           coverArtURL: song.coverArtID.flatMap { model.musicLibrary.coverArtURL(id: $0, size: 600) })
+                           coverArtURL: SongSharing.artworkURL(for: song) { id, size in model.musicLibrary.coverArtURL(id: id, size: size) })
         }
         // "Share…" on an album, a playlist or two or more selected songs: one link.
         .sheet(item: shareCollectionBinding) { ShareCollectionSheet(draft: $0) }
+        // Add Music (specs/add-music.md): File → Add Music…, or audio files dropped
+        // anywhere on the window that does not take a drop of its own. On the outer Group, so it
+        // works before any server is set up.
+        .sheet(item: Binding(get: { router.pendingAddMusic }, set: { router.pendingAddMusic = $0 })) { request in
+            AddMusicSheet(flow: model.makeLibraryImportFlow(), initialFile: request.file) { song in
+                model.music.play([song], source: .init(label: song.title, kind: .song))
+            }
+            .batonChrome()
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let audio = urls.first(where: AddMusicSheet.isAudioFile) else { return false }
+            router.pendingAddMusic = AddMusicRequest(file: audio)
+            return true
+        }
+        .onAppear { model.addedMusic.loadIfNeeded() }
     }
 
     /// Binding into the model's share-collection for the album/playlist/selection composer.
@@ -777,6 +796,8 @@ struct MusicView: View {
                 let n = BookShelf.bookCount(items: model.clippings.items, jobs: jobs)
                 return n == 0 ? nil : n
             }()
+        case .addedMusic:
+            model.addedMusic.items.isEmpty ? nil : model.addedMusic.items.count
         // Folders are lazy-loaded on first visit; a count here would force the fetch
         // just to draw a number nobody asked for.
         case .folders: nil
@@ -828,6 +849,7 @@ struct MusicView: View {
         case .podcasts: MusicPodcastsView()
         case .radio: MusicRadioView()
         case .downloads: MusicDownloadsView()
+        case .addedMusic: MusicAddedMusicView()
         case .folders: MusicFoldersView()
         }
     }

@@ -16,8 +16,11 @@ enum BearerGateway {
     static let tokenAccount = "baton.agent.gatewayToken"
 
     /// The address and token as Settings holds them now.
-    static func configured() -> (url: URL, token: String)? {
-        resolve(address: BatonStorage.defaults.string(forKey: addressKey), token: savedToken())
+    static func configured(defaults: UserDefaults = BatonStorage.defaults,
+                           token: () -> String? = savedToken) -> (url: URL, token: String)? {
+        let address = defaults.string(forKey: addressKey)
+        guard address?.trimmingCharacters(in: .whitespaces).isEmpty == false else { return nil }
+        return resolve(address: address, token: token())
     }
 
     /// The saved token, for Settings to show. Anything that sends it uses `configured()` or

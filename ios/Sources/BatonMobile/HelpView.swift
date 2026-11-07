@@ -305,6 +305,245 @@ struct WhatsNewView: View {
     /// shipping version — this list sat at 0.3.0 while 0.3.5 was on people's phones.
     static let releases: [ReleaseNote] = [
         ReleaseNote(
+            version: "1.5.39",
+            date: "November 2026",
+            highlight: "Shared songs open sooner.",
+            changes: [
+                .init(.fixed, "A song you share to Baton while Add Music is open now opens as soon as you close it, instead of the next time you come back to Baton."),
+                .init(.fixed, "When the Baton server cannot save a song you add, it now gives the real reason, such as a folder it may not write to or a full disk."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.38",
+            date: "November 2026",
+            highlight: "Smaller fixes.",
+            changes: [
+                .init(.fixed, "Opening an audio file from Files while Add Music is already open no longer interrupts the track being added; the new one waits its turn."),
+                .init(.fixed, "The share server's place in Settings is named correctly everywhere: Settings, Sharing, Share Server."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.37",
+            date: "November 2026",
+            highlight: "Your own sounds, and your own tracks.",
+            changes: [
+                .init(.added, "The Sound Machine takes your own sounds. Tap Your Sounds under the others to add one from Files or from a link to an audio file. Baton trims the silence, evens out the loudness and makes it loop without a click, and it plays and mixes like Rain or Fan."),
+                .init(.added, "Add a track from Files or from a link with the + in Library, or open an audio file in Baton from Files or the share sheet. With your Baton server set up for it, the track goes into your music library; otherwise it stays on this iPhone, under On This iPhone."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.36",
+            date: "November 2026",
+            highlight: "The Sound Machine from Home.",
+            changes: [
+                .init(.added, "A Sound Machine button sits beside Settings at the top of Home, so you can start a sound with no music playing."),
+                .init(.improved, "The timer's time buttons are now pill-shaped, and the ring around the chosen one follows them."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.35",
+            date: "November 2026",
+            highlight: "A neater Sound Machine.",
+            changes: [
+                .init(.improved, "The ring around the chosen sound and time now follows the button's rounded shape."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.34",
+            date: "November 2026",
+            highlight: "How long comes first in the Sound Machine.",
+            changes: [
+                .init(.improved, "The Sound Machine's sheet now opens on how long to play, with the sounds below it."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.33",
+            date: "November 2026",
+            highlight: "Nine more sounds in the Sound Machine.",
+            changes: [
+                .init(.added, "Lake, Sea Cave, Underwater, Shower, Summer Night, Snowstorm, Wind Chimes and Clock, all from real recordings."),
+                .init(.added, "Hair Dryer, a bright, steady rush of air."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.32",
+            date: "November 2026",
+            highlight: "Seven new sounds in the Sound Machine.",
+            changes: [
+                .init(.added, "Forest, Frogs, Rain on a tent, Cat Purr, Dryer, Airplane and an Intercity train, all from real recordings."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.31",
+            date: "November 2026",
+            highlight: "Thunder you can hear, and a steam train.",
+            changes: [
+                .init(.improved, "Thunder now rolls over the rain, loud enough to hear on a phone and soft enough to sleep through."),
+                .init(.improved, "Train is a steam train with a steady chuff and clack."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.30",
+            date: "November 2026",
+            highlight: "A real fan in the Sound Machine.",
+            changes: [
+                .init(.improved, "Fan is now a recording of a real box fan."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.29",
+            date: "November 2026",
+            highlight: "Real sounds in the Sound Machine.",
+            changes: [
+                .init(.added, "Rain, Thunder, Ocean, Stream, Waterfall, Fireplace, Crickets, Wind and Train, from real recordings."),
+                .init(.improved, "Tap a sound to switch to it, and use Add to Mix to play up to four together."),
+                .init(.improved, "White, Pink and Brown share one Noise tile. Brown is deeper, and Fan sounds like a fan."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.28",
+            date: "November 2026",
+            highlight: "A Sound Machine for sleep.",
+            changes: [
+                .init(.added, "Sound Machine plays white, pink or brown noise or a fan, alone or mixed up to four layers, for a set time, until a time you choose or until your next alarm, then fades out."),
+                .init(.added, "Open it from the player, or start it with Siri, Shortcuts or a Control Center switch. The Lock Screen shows the time left and stops it."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.27",
+            date: "October 2026",
+            highlight: "Album artwork in shared music.",
+            changes: [
+                .init(.fixed, "New song links keep available album artwork, including WebP and large covers."),
+                .init(.fixed, "Music Friend follows find-and-play requests and reports when playback did not start."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.26",
+            date: "October 2026",
+            highlight: "Your searches are remembered.",
+            changes: [
+                .init(.fixed, "Live searches now appear in Recent Searches without pressing the keyboard's Search key, including searches with no matches. Your recent queries remain available after relaunch."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.25",
+            date: "October 2026",
+            highlight: "One link when you share.",
+            changes: [
+                .init(.fixed, "Sharing a song, mixtape, collection or book no longer repeats its link in the message. Your optional note is kept."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.24",
+            date: "October 2026",
+            highlight: "The full player, for shared music too.",
+            changes: [
+                .init(.fixed, "Shared songs and mixtapes use the full-player layout, with Up Next and sharing details kept below the playback controls."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.23",
+            date: "October 2026",
+            highlight: "Private testing for received links.",
+            changes: [
+                .init(.fixed, "Open in browser hands received links directly to iOS."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.22",
+            date: "October 2026",
+            highlight: "Private testing for shared links.",
+            changes: [
+                .init(.fixed, "Open in browser sends the received link to your browser."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.21",
+            date: "October 2026",
+            highlight: "Internal testing for opening shared music.",
+            changes: [
+                .init(.fixed, "Shared song and mixtape links wait for the app's window before opening."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.20",
+            date: "October 2026",
+            highlight: "Internal testing for changing a book's voice.",
+            changes: [
+                .init(.fixed, "Changing a book's narrator keeps your place when you press Resume."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.19",
+            date: "October 2026",
+            highlight: "Internal testing for book progress across devices.",
+            changes: [
+                .init(.fixed, "Books show the place or Finished status received from your other device. Resume checks for a newer place before continuing."),
+                .init(.fixed, "Settings sync cleans up reliably on iOS 18."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.18",
+            date: "October 2026",
+            highlight: "Internal testing for the Books file picker.",
+            changes: [
+                .init(.fixed, "Import a File opens the file picker from Books on iOS 18."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.17",
+            date: "October 2026",
+            highlight: "Internal testing for unlocking protected settings.",
+            changes: [
+                .init(.improved, "Protected settings support authentication through a paired Mac during iPhone Mirroring, with a passcode option."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.16",
+            date: "October 2026",
+            highlight: "Internal testing for document imports.",
+            changes: [
+                .init(.improved, "Private diagnostics help investigate document imports without recording document content or addresses."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.15",
+            date: "October 2026",
+            highlight: "Optional servers have their own setup in Settings.",
+            changes: [
+                .init(.added, "Settings now has a Baton server row for the address and token used by books, shared settings and files, independent of the Music Friend's route."),
+                .init(.improved, "Sharing needs your own HTTPS share server. Until you enter one under Settings, Sharing, Share server, nothing is uploaded. Links friends send you still work, and earlier links can still be revoked."),
+                .init(.improved, "Books and Clippings explain when a Baton server is not set up. Notification permission is requested only after your current server accepts registration; self-hosted servers deliver books on refresh."),
+                .init(.added, "Help and FAQ explain the optional servers and how to set them up."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.14",
+            date: "October 2026",
+            highlight: "Voice input recovers when the microphone isn't ready.",
+            changes: [
+                .init(.fixed, "If the microphone changed or wasn't ready when you started talking to Baton, it now asks you to try again instead of stopping without a word."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.13",
+            date: "October 2026",
+            highlight: "Tapping Chapter 1 is ready opens your book.",
+            changes: [
+                .init(.fixed, "Tapping the Chapter 1 is ready notice now opens the book in Library, and the import screen you made it from closes. Before, Baton could close itself, then open on the import screen again. An import you haven't sent yet stays where it was."),
+            ]
+        ),
+        ReleaseNote(
+            version: "1.5.12",
+            date: "October 2026",
+            highlight: "Chapter 1 is ready can reach a locked phone.",
+            changes: [
+                .init(.added, "A Baton server that can send notifications now tells your phone the moment chapter 1 of a new audiobook is ready, even with the phone locked. The notice says only that a chapter is ready; the book's title stays between your phone and your server."),
+                .init(.fixed, "The import screen no longer promises chapter 1 in a minute or two on a phone that's been put away. Without a server notice, it arrives when iOS next lets Baton check, or when you open Baton."),
+            ]
+        ),
+        ReleaseNote(
             version: "1.5.11",
             date: "October 2026",
             highlight: "Ended album and playlist links keep their song count.",

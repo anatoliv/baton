@@ -10,9 +10,10 @@ import Foundation
 /// engine + notifier stay in the app (they tie into MusicModel); this is the pure part.
 ///
 /// Mirrors `NavidromeConfig`'s shape — a caseless `enum` over `UserDefaults` (injectable
-/// for tests), with `tonebox.*` keys. Hosts default to a harmless localhost placeholder;
-/// the real LAN host is set at runtime (Settings / `defaults write`) so no private LAN IP
-/// is ever committed to source (the publish guard blocks `192.168.*`).
+/// for tests), with `tonebox.*` keys. Hosts are empty until the person enters one
+/// (`specs/self-hosted-services-gating.md`, O3): an empty host means "not set up", and every
+/// caller treats it as that rather than as an address to try. The localhost addresses below are
+/// placeholder text for the fields and the one-time migration's candidates, never a value.
 public enum SpeechConfig {
     // MARK: - Keys
     static let kokoroHostKey = "tonebox.speech.kokoroBaseURL"
@@ -54,12 +55,29 @@ public enum SpeechConfig {
     }
 
     // MARK: - Hosts
+
+    /// What a field shows when it is empty: where each server listens when it runs on this Mac.
+    /// Placeholder text and the migration's candidates only. Nothing reads these as an address
+    /// to send a request to (O3).
+    public static let kokoroPlaceholder = "http://127.0.0.1:8880"
+    public static let chatterboxPlaceholder = "http://127.0.0.1:8004"
+    public static let whisperPlaceholder = "http://127.0.0.1:8001"
+
+    public static func placeholder(for engine: Engine) -> String {
+        switch engine {
+        case .kokoro: return kokoroPlaceholder
+        case .chatterbox: return chatterboxPlaceholder
+        }
+    }
+
+    /// The stored address, or `""` when nobody has entered one. Empty is "not set up": synthesis
+    /// goes straight to the system voice and Settings probes nothing.
     public static var kokoroBaseURL: String {
-        get { defaults.string(forKey: kokoroHostKey) ?? "http://127.0.0.1:8880" }
+        get { defaults.string(forKey: kokoroHostKey) ?? "" }
         set { defaults.set(newValue, forKey: kokoroHostKey) }
     }
     public static var chatterboxBaseURL: String {
-        get { defaults.string(forKey: chatterboxHostKey) ?? "http://127.0.0.1:8004" }
+        get { defaults.string(forKey: chatterboxHostKey) ?? "" }
         set { defaults.set(newValue, forKey: chatterboxHostKey) }
     }
 
@@ -70,18 +88,16 @@ public enum SpeechConfig {
         }
     }
 
-    /// Whether the person has ever entered an address for this engine.
+    /// Whether the person has entered an address for this engine.
     ///
-    /// The getters above hand back a localhost placeholder when nothing is stored, which is the
-    /// right answer to "where do I send a request" and the wrong one to "should a failure to
-    /// reach it read as broken". Settings → Speech probed both placeholders on appear and
-    /// greeted a brand-new install with two red failures for services nobody had set up.
+    /// The getters used to hand back a localhost placeholder when nothing was stored, and this
+    /// was how Settings told "never set up" from "set up and broken". They are empty now, so
+    /// this is the same as a non-blank address; it stays the one question callers ask, because
+    /// a blank or whitespace-only value is "not set up" too.
     ///
-    /// This is the same judgement the conversation eval already makes about its model host: an
-    /// endpoint nobody configured is *not measurable*, not broken. Comparing the stored string
-    /// against the placeholder would not do — `127.0.0.1:8880` is exactly where somebody
-    /// running Kokoro on this machine would put it, so that test would call a real, working
-    /// setup unconfigured.
+    /// A stored loopback address counts: `127.0.0.1:8880` is exactly where somebody running
+    /// Kokoro on this machine would put it, so comparing against the placeholder would call a
+    /// real, working setup unconfigured.
     public static func hasStoredHost(for engine: Engine) -> Bool {
         let key = switch engine {
         case .kokoro: kokoroHostKey
@@ -91,28 +107,106 @@ public enum SpeechConfig {
         return !stored.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    // MARK: - One-time loopback migration (O3)
+
+    /// Set once the migration has run, whatever it found, so it never probes again.
+    static let loopbackMigrationKey = "baton.migration.speechLoopbackHosts.v1"
+
+    /// Keys only an install that has launched before carries. `baton.migration.legacyKeys.v1`
+    /// is written on every launch since 2026-08; the Navidrome keys cover anything older.
+    static let priorLaunchMarkers = [
+        "baton.migration.legacyKeys.v1", "tonebox.navidrome.servers", "tonebox.navidrome.url",
+    ]
+
+    /// One address the migration may keep: the key it would fill, the loopback address, and the
+    /// paths that prove a server of the right kind is listening there.
+    public struct LoopbackCandidate: Equatable, Sendable {
+        public let key: String
+        public let address: String
+        public let probePaths: [String]
+
+        public var probeURLs: [URL] {
+            probePaths.compactMap { URL(string: address + $0) }
+        }
+    }
+
+    /// Whether Baton has run in this preferences domain before. Read it before anything at
+    /// launch writes a key, or a fresh install looks like an old one.
+    public static func looksLikeExistingInstall(_ defaults: UserDefaults? = nil) -> Bool {
+        let store = defaults ?? self.defaults
+        return priorLaunchMarkers.contains { store.object(forKey: $0) != nil }
+    }
+
+    /// The hosts an existing Mac was relying on without having stored them.
+    ///
+    /// Until O3 an empty key read as a loopback address, so a Mac whose Kokoro, Chatterbox or
+    /// Whisper ran on this machine worked with nothing stored. Empty defaults would silently
+    /// turn that setup off; this finds the keys that are absent so the launch can check each
+    /// loopback address once and keep only the ones that answer.
+    ///
+    /// Empty, and the migration marked done, on a fresh install (nothing to keep, and a fresh
+    /// install probes nothing), on iOS (the phone never ran these), and once it has run.
+    /// A key that is present, including an empty string somebody cleared, is never touched,
+    /// and neither is any non-loopback address already stored.
+    public static func loopbackMigrationCandidates(isExistingInstall: Bool) -> [LoopbackCandidate] {
+        guard !defaults.bool(forKey: loopbackMigrationKey) else { return [] }
+        #if os(macOS)
+        let all = [
+            LoopbackCandidate(key: kokoroHostKey, address: kokoroPlaceholder, probePaths: ["/v1/audio/voices"]),
+            LoopbackCandidate(key: chatterboxHostKey, address: chatterboxPlaceholder, probePaths: ["/v1/audio/voices"]),
+            LoopbackCandidate(key: whisperHostKey, address: whisperPlaceholder, probePaths: ["/v1/models", "/models/list"]),
+        ]
+        let pending = isExistingInstall ? all.filter { defaults.object(forKey: $0.key) == nil } : []
+        #else
+        let pending: [LoopbackCandidate] = []
+        #endif
+        if pending.isEmpty { defaults.set(true, forKey: loopbackMigrationKey) }
+        return pending
+    }
+
+    /// Store each candidate whose loopback address answers, then mark the migration done.
+    /// Returns the keys it stored. A key that gained a value while the probe ran is left as the
+    /// person set it.
+    @discardableResult
+    public static func finishLoopbackMigration(
+        _ candidates: [LoopbackCandidate],
+        answers: @Sendable (URL) async -> Bool = { await loopbackAnswers($0) }
+    ) async -> [String] {
+        var stored: [String] = []
+        for candidate in candidates {
+            var answered = false
+            for url in candidate.probeURLs where !answered {
+                answered = await answers(url)
+            }
+            guard answered, defaults.object(forKey: candidate.key) == nil else { continue }
+            defaults.set(candidate.address, forKey: candidate.key)
+            stored.append(candidate.key)
+        }
+        defaults.set(true, forKey: loopbackMigrationKey)
+        if !stored.isEmpty {
+            speechLog.notice("kept \(stored.count, privacy: .public) speech server address(es) that answered on this Mac")
+        }
+        return stored
+    }
+
+    /// Whether a server on this Mac answers `url` with a 2xx within two seconds. A loopback
+    /// server answers in milliseconds or not at all.
+    public static func loopbackAnswers(_ url: URL, session: URLSession = .shared) async -> Bool {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 2
+        guard let (_, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse else { return false }
+        return (200 ... 299).contains(http.statusCode)
+    }
+
     // MARK: - Transcription (ASR)
 
-    /// Where the self-hosted Whisper lives. Same localhost-placeholder rule as the TTS hosts:
-    /// the real LAN address is set at runtime, never committed (the publish guard blocks
-    /// `192.168.*`).
-    ///
-    /// **Empty on iOS.** On a Mac `127.0.0.1:8001` is a plausible guess, because the machine
-    /// running Baton is the machine somebody would run Whisper on. On a phone it is the
-    /// phone, which never runs one — so it shipped to every device as a saved-looking value
-    /// that can only ever report itself unreachable, and made `isTranscriptionConfigured`
-    /// answer yes on a fresh install. Empty lets the field's placeholder do the explaining.
-    /// Scoped rather than changed outright so a Mac that never touched the field keeps the
-    /// default it has been working with.
+    /// Where the self-hosted Whisper lives, or `""` when nobody has entered one, on every
+    /// platform (O3). The Mac used to read `127.0.0.1:8001` when nothing was stored, so a fresh
+    /// Mac's Settings probed it and reported it unreachable; the one-time migration keeps that
+    /// address for a Mac where Whisper actually answers there.
     public static var whisperBaseURL: String {
-        get {
-            if let stored = defaults.string(forKey: whisperHostKey) { return stored }
-            #if os(iOS)
-            return ""
-            #else
-            return "http://127.0.0.1:8001"
-            #endif
-        }
+        get { defaults.string(forKey: whisperHostKey) ?? "" }
         set { defaults.set(newValue, forKey: whisperHostKey) }
     }
 
@@ -421,7 +515,7 @@ public enum SpeechConfig {
 
     /// Restore the voice map and fallback toggle to their built-in defaults. Hosts are left
     /// alone — they're your servers, not a shippable default. Pass `includeHosts: true` to
-    /// also clear them back to the localhost placeholder.
+    /// also clear them, which is "not set up".
     public static func resetToDefaults(includeHosts: Bool = false) {
         defaults.removeObject(forKey: voiceMapKey)
         defaults.removeObject(forKey: fallbackEnabledKey)
